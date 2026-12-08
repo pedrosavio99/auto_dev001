@@ -46,6 +46,7 @@ Gerado das docstrings: para mudar uma linha, mude a docstring do módulo e rode 
 
 - `assets.py` — Validação de arquivos baixados POR FORMATO (cabeçalho/estrutura), nunca pela palavra do modelo.
 - `editing.py` — Edição de arquivo para modelo fraco: a troca tolera diferença de espaço/indentação (como o Codex e o Aider), o erro mostra o trec…
+- `otlp_trace.py` — MÓDULO REAPROVEITÁVEL DE OBSERVABILIDADE (OTLP/HTTP em biblioteca padrão do Python, zero dependências externas).
 - `project.py` — Projeto = pasta com `autodev.json`.
 - `store.py` — Estado em arquivos JSON legíveis: tasks.json, events.jsonl, status.json (+ lessons.md).
 - `testcheck.py` — Confere por CÓDIGO o teste que o tester escreveu: vermelho válido (não é erro de sintaxe nem import inventado) e não frágil.
@@ -104,6 +105,7 @@ Gerado das docstrings: para mudar uma linha, mude a docstring do módulo e rode 
 - `goal.py` — O MANDATO (`autodev do`): planejar → executar → avaliar em rodadas, mais a auditoria de UX periódica e a evidência final.
 - `handoff.py` — DOCUMENTOS GERADOS POR CÓDIGO a partir do disco: o HANDOFF.md (retomar sem perguntar nada) e o livro de motores MOTORES.md (o que…
 - `orchestrator.py` — ORQUESTRADOR: trabalhar em vários projetos ao mesmo tempo sem pisar um no outro.
+- `pipeline.py` — ESTEIRA DE ETAPAS DO TOPO: em que etapa (Planejador, Testador, Construtor, Conferente) a tarefa está agora, o que já passou e o q…
 - `planner.py` — Planejamento, triagem de falhas e avaliação de objetivo.
 - `priority.py` — ESCOLHER O MELHOR CAMINHO — por CÓDIGO, com motivo legível em cada escolha (nenhum modelo gasto para ordenar a fila).
 - `report.py` — Relatório de diagnóstico: o que o sistema FEZ de verdade (eventos + transcrições), para o mantenedor corrigir o sistema.
@@ -113,6 +115,7 @@ Gerado das docstrings: para mudar uma linha, mude a docstring do módulo e rode 
 - `runner_shared.py` — Constantes e a exceção que o laço e seus mixins (`git_ops`, `builder`, `research`, `goal`) compartilham.
 - `suggestions.py` — CAIXA DE SUGESTÕES: o dono escreve observações no app enquanto o AutoDev trabalha; o CÓDIGO as guarda, vira requisito na matriz (…
 - `supervisor.py` — PILOTO AUTOMÁTICO — o AutoDev se retoma sozinho; o dono só é chamado quando reiniciar não adianta.
+- `support.py` — BLOQUEADOR DE LOOPING E AGENTE DE SUPORTE: detecta travamentos reais (suíte base quebrada, sem progresso, laço ou erro repetido)…
 
 **`delivery/`** — ENTREGA — levar o AutoDev e os produtos até as pessoas.
 

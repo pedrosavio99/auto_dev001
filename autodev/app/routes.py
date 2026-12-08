@@ -169,6 +169,11 @@ def make_handler(h: Harness):
                     except (ValueError, TypeError) as e:
                         return self._json({"ok": False, "erro": str(e)})
                     return self._json({"ok": True, **h.usage()})
+                if method == "GET" and path == "/api/pipeline":
+                    name = q.get("p", "")
+                    if name not in h.projects():
+                        return self._json({"erro": f"projeto '{name}' não encontrado"}, 404)
+                    return self._json({"project": name, "pipeline": h.pipeline(name)})
                 if method == "GET" and path == "/api/flow":
                     return self._json(h.flow(float(q.get("dias", 0) or 0), float(q.get("agora", 0) or 0)))
                 if method == "GET" and path == "/api/overview":

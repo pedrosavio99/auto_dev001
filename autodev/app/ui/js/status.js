@@ -39,12 +39,36 @@ function renderHero(s, bcls){
   const actTxt = !acting ? "" : fresh ? friendlyAction(lastAction).replace(/^./, m => m.toUpperCase()) : "Aguardando o modelo responder";
   const sinal = !acting || idle == null ? "" : "último sinal há " + secs(idle) + " · há " + secs(s.now - s.runner.since) + " no total" + (a.model ? " · " + a.model : "");
   once($("lact"), [actTxt, sinal, idle > 120], act => { if (!acting) return; act.append(ic("activity", "sm"), document.createTextNode(actTxt)); if (sinal) act.appendChild(el("span", "mut", sinal)); if (idle > 120) act.appendChild(el("span", "bad", "  silêncio longo: se passar do limite o agente é reiniciado sozinho")); });
-  const step = running && ph && ph.step != null ? ph.step : null;
-  once($("steps"), step, st => { if (step != null) STEPS.forEach((nm, i) => { const e = el("span", "step" + (i < step ? " done" : i === step ? " cur" : "")); e.append(ic(i < step ? "check" : "circle-dot", "sm"), document.createTextNode(nm)); st.appendChild(e); }); });
+  renderPipeline(s, running, ph);
   const real = tot - (c.dropped || 0);
   once($("lprog"), [tot && [c.done || 0, real], cv && [cv.atendidos, cv.total, cv.percent]], pg => {
     if (tot) pg.appendChild(tile("Tarefas", c.done || 0, real, real ? Math.round(100 * (c.done || 0) / real) : 0, () => openPane("pt")));
     if (cv) pg.appendChild(tile("Requisitos", cv.atendidos, cv.total, cv.percent, () => openPane("pr")));
+  });
+}
+/* ---------- esteira: Planejador -> Testador -> Construtor -> Conferente (vem de s.pipeline, do servidor) ---------- */
+function renderPipeline(s, running, ph){
+  const pl = s.pipeline;
+  if (!pl || !pl.stages){   // estado antigo, sem esteira: mantém os passos de antes
+    const step = running && ph && ph.step != null ? ph.step : null;
+    once($("steps"), step, st => { if (step != null) STEPS.forEach((nm, i) => { const e = el("span", "step" + (i < step ? " done" : i === step ? " cur" : "")); e.append(ic(i < step ? "check" : "circle-dot", "sm"), document.createTextNode(nm)); st.appendChild(e); }); });
+    return;
+  }
+  once($("steps"), pl, st => {
+    const n = pl.stages.length, feitas = pl.stages.filter(x => x.status === "done").length, emCurso = pl.stages.some(x => x.status === "active" || x.status === "stalled");
+    const bar = el("div", "pbar"), fill = document.createElement("i"); fill.style.width = Math.round(100 * (feitas + (emCurso ? 0.5 : 0)) / n) + "%"; bar.appendChild(fill);
+    const row = el("div", "pnodes");
+    pl.stages.forEach((x, i) => {
+      if (i) row.appendChild(el("span", "plink" + (pl.stages[i - 1].status === "done" ? " done" : "")));
+      const node = el("div", "pnode " + ({done: "done", active: "cur", stalled: "stalled"}[x.status] || ""));
+      const head = el("div", "ph");
+      head.append(ic({done: "check", active: "loader", stalled: "alert"}[x.status] || "circle-dot", "sm" + (x.status === "active" ? " spin" : "")), document.createTextNode(x.label));
+      node.appendChild(head);
+      if (x.status === "active") node.append(el("span", "pm", x.model || "modelo…"), el("span", "pc", secs(x.elapsed_s)));
+      if (x.status === "stalled") node.appendChild(el("span", "pr", (pl.support && pl.support.reason) || x.reason));
+      row.appendChild(node);
+    });
+    st.append(bar, row);
   });
 }
 /* ---------- estado ---------- */

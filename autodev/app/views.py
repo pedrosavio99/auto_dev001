@@ -13,7 +13,7 @@ from autodev.core.project import home, Project, ProjectError
 from autodev.core.store import Store
 from autodev.engines import runopts
 from autodev.knowledge import diagnose, learning, memory
-from autodev.workflow import blackbox, flowmap, planner, priority, requirements, suggestions
+from autodev.workflow import blackbox, flowmap, pipeline, planner, priority, requirements, suggestions
 from autodev.app import common
 
 
@@ -78,11 +78,19 @@ class Views:
             "project": p.name, "dir": str(p.dir), "runner": self.runner(p),
             "goal": (p.state_dir / "goal.txt").read_text()[:400] if (p.state_dir / "goal.txt").exists() else "",
             "counts": store.counts(), "total": len(tasks), "active": status.get("active", {}), "suite": status.get("suite", {}),
+            "pipeline": pipeline.pipeline_state(status.get("active", {}), store.tail_events(50), time.time()),
             "tasks": [{k: t.get(k) for k in ("id", "title", "kind", "status", "attempts", "model", "error", "depends_on", "commit", "origin", "replans")} for t in tasks],   # texto longo (goal/spec) só em /api/task
             "lessons": store.lessons(6), "now": time.time(), "isProduct": bool(p.cfg.get("product")), "codeFiles": len(planner.code_files(p.dir)),
             "product": {**self.product_info(name), "canRun": bool((p.cfg.get("product") or {}).get("serve_cmd"))},
             "pendingFeedback": len([f for f in fbdir.glob("fb-*.json") if '"status": "novo"' in f.read_text()]) if fbdir.exists() else 0,
         }
+
+    def pipeline(self, name: str) -> Dict[str, Any]:
+        """Só a esteira (Planejador -> Conferente) do projeto: leve, para a rota /api/pipeline."""
+        p = self.project(name)
+        store = Store(p.state_dir, p.name)
+        status = json.loads(store.status_file.read_text()) if store.status_file.exists() else {}
+        return pipeline.pipeline_state(status.get("active", {}), store.tail_events(50), time.time())
 
     def task(self, name: str, tid: str) -> Dict[str, Any]:
         p = self.project(name)

@@ -103,7 +103,7 @@ class Store:
 
     # ---- eventos (tudo aqui é produzido pelo código, nunca pelo modelo) ----
     def event(self, kind: str, **fields: Any) -> None:
-        rec = {"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "t": round(time.time(), 3), "kind": kind, **fields}
+        rec = {"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "t": int(time.time() * 1000) / 1000, "kind": kind, **fields}  # trunca p/ ms: round() podia arredondar pra cima e pôr o evento depois do ao vivo que veio logo em seguida
         with self.events_file.open("a") as f:
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
         self.write_status()

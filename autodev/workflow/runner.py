@@ -15,7 +15,7 @@ from autodev.engines import agent, modelmem
 from autodev.engines.groq import groqbrain
 from autodev.knowledge import diagnose, learning
 from autodev.quality import invariants
-from autodev.workflow import blackbox, feedback, handoff, planner, priority, requirements, suggestions, supervisor
+from autodev.workflow import blackbox, feedback, handoff, planner, priority, requirements, suggestions, supervisor, support
 from autodev.workflow.runner_shared import BudgetExceeded, GIT_ID, PLACEHOLDER  # noqa: F401  (reexportados: `runner.PLACEHOLDER` etc.)
 from autodev.workflow.builder import Builder
 from autodev.workflow.git_ops import GitOps
@@ -38,6 +38,7 @@ class Runner(GitOps, Builder, Research, Goal):
         self._task_usd: Dict[str, float] = {}        # tarefa -> US$ gastos (provedores pagos por token)
         self._cls: Dict[str, str] = {}               # tarefa -> classe (fase + tipo de arquivo) para a memória de acertos
         self._task_tokens: Dict[str, int] = {}       # tarefa -> tokens reais gastos (todas as tentativas); a tela mostra ao vivo
+        self._halt_loop: bool = False
         try:                                  # selo: este trabalhador serializa o git do repositório (permite 2 projetos no mesmo repo)
             (self.store.dir / "caps.json").write_text(json.dumps({"pid": os.getpid(), "repo_lock": True}))
         except OSError:
@@ -182,6 +183,8 @@ class Runner(GitOps, Builder, Research, Goal):
                     self.log(f"  ↳ próxima {t['id']}: " + "; ".join(t["_why"][:3]))
                 ok = self.run_task(t["id"])
                 (done_now if ok else failed_now).append(t["id"])
+                if self._halt_loop:
+                    break
         except BudgetExceeded as e:
             self.log(f"⏹  {e}")
             self.store.event("budget_stop", reason=str(e))
@@ -254,8 +257,9 @@ class Runner(GitOps, Builder, Research, Goal):
     def _fail(self, t: Dict[str, Any], reason: str) -> bool:
         tid = t["id"]
         self.log(f"✗ {tid} falhou: {reason.splitlines()[0][:160] if reason else '?'}")
+        base_broken = "suíte base JÁ FALHA" in (reason or "")
         cls = learning.classify(reason)
-        if cls.startswith("infra_"):
+        if not base_broken and cls.startswith("infra_"):
             # FALHA DE AMBIENTE (cota/modelo/rede): a tarefa não tem culpa. Sem triagem (modelo forte), sem lição, volta para a fila.
             learning.record(self.store, "infra", task=tid, cls=cls)
             self.store.event("task_failed", task=tid, reason=reason[:300], infra=True)
@@ -265,7 +269,18 @@ class Runner(GitOps, Builder, Research, Goal):
                 self.log(f"  ↺ falha do ambiente ({cls[6:]}): a tarefa volta para a fila, sem triagem nem lição ({n + 1}/{learning.MAX_INFRA_RETRIES})")
             else:
                 self.store.update(tid, status=FAILED, error=reason[:800])
+                self._halt_loop = True
             return False
+        if base_broken or support.should_intervene([reason]):
+            ask_fn = None if base_broken else support.make_ask_fn(self.p, self.store, agent, planner._ask)
+            adv = support.advise(t, self.store.tail_events(20), reason, ask_fn=ask_fn)
+            self.store.event("support", task=tid, action=adv["action"], reason=adv["message"][:240])
+            self.log(f"  🛡 suporte ({adv['action']}): {adv['message'][:160]}")
+            if adv["action"] == "pause":
+                self._halt_loop = True
+                self.store.event("task_failed", task=tid, reason=reason[:300])
+                self.store.update(tid, status=FAILED, error=reason[:800])
+                return False
         learning.record(self.store, "fail", task=tid, cls=cls)
         if tid in self._guards:
             learning.record(self.store, "outcome", task=tid, ok=False, attempts=int(self.store.get(tid).get("attempts") or 99))
