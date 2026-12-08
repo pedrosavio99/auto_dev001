@@ -44,7 +44,7 @@ def set_limit(n: Optional[int]) -> Optional[int]:
 
 def family(model: str) -> str:
     m = (model or "").lower()
-    return "Claude" if m.startswith("claude") else "Gemini" if m.startswith("gemini") else "Groq" if m.startswith("groq") else "SenseNova" if m.startswith("sense") else "DeepSeek" if m.startswith("deepseek") else "Outros"
+    return "Claude" if m.startswith("claude") else "Gemini" if m.startswith("gemini") else "Groq" if m.startswith("groq") else "SenseNova" if m.startswith("sense") else "OpenRouter" if m.startswith("or:") else "DeepSeek" if m.startswith("deepseek") else "Outros"
 
 
 def _t(e: Dict[str, Any]) -> Optional[float]:

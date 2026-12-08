@@ -157,9 +157,9 @@ def groq_attempts(phase: str, now: Optional[float] = None, engine: str = "groq")
 
 
 def engine_of(model: Optional[str]) -> str:
-    """Motor de um modelo, para o livro-razão: groq | sense | claude | outros (DeepSeek e agy)."""
+    """Motor de um modelo, para o livro-razão: groq | sense | openrouter | claude | outros (DeepSeek e agy)."""
     m = model or ""
-    return "groq" if m.startswith("groq:") else "sense" if m.startswith("sense:") else "claude" if m.startswith("claude") else "outros"
+    return "groq" if m.startswith("groq:") else "sense" if m.startswith("sense:") else "openrouter" if m.startswith("or:") else "claude" if m.startswith("claude") else "outros"
 
 
 def small_front(phase: Optional[str], attempt: int, chars: Optional[int]) -> bool:

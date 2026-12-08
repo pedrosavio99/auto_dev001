@@ -18,13 +18,14 @@
     <button class="nav on" id="navProj" data-view="proj"><svg class="i" aria-hidden="true"><use href="#i-activity"/></svg><span>Projeto atual</span></button>
     <button class="nav" id="navOrch" data-view="orch"><svg class="i" aria-hidden="true"><use href="#i-layers"/></svg><span>Orquestrador</span><span class="cnt" id="orchcnt">0</span></button>
     <button class="nav" id="navFlow" data-view="flow"><svg class="i" aria-hidden="true"><use href="#i-route"/></svg><span>Fluxo de tokens</span></button>
+    <button class="nav" id="beng" data-tip="Claude, DeepSeek, SenseNova, Groq, chaves e execução"><svg class="i" aria-hidden="true"><use href="#i-key"/></svg><span>Motores</span></button>
+    <button class="nav" id="doc" data-tip="Diagnóstico do ambiente desta máquina"><svg class="i" aria-hidden="true"><use href="#i-gauge"/></svg><span>Diagnóstico</span></button>
   </nav>
-  <button id="addf" class="btn primary"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg><span>Abrir pasta</span><kbd style="margin-left:auto;background:#ffffff22;color:#fff;border-color:#ffffff33">Ctrl K</kbd></button>
-  <div class="sect">Projetos</div>
+  <div class="sect"><span>Projetos</span><span class="cnt" id="fcount"></span><button id="addf" class="ibtn sm" aria-label="Abrir pasta (Ctrl K)" data-tip="Abrir pasta · Ctrl K"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button></div>
   <div id="folders"></div>
   <div id="credits" role="button" tabindex="0" hidden aria-label="Créditos de cada motor. Clique para abrir os motores."></div>
   <div id="usage" role="button" tabindex="0" hidden aria-label="Tokens usados nos últimos 7 dias. Clique para detalhes."><div class="chead"><span>Consumo em 7 dias</span><span class="uv" id="uval">—</span></div><div class="ubar" id="ubar"></div><div class="ul" id="ulab"></div><div class="uw" id="uwarn" hidden></div></div>
-  <div id="sidefoot"><button id="doc" class="btn ghost sm"><svg class="i" aria-hidden="true"><use href="#i-gauge"/></svg><span>Diagnóstico</span></button><button id="beng" class="btn ghost sm" data-tip="Claude, DeepSeek, SenseNova, Groq, chaves e execução"><svg class="i" aria-hidden="true"><use href="#i-key"/></svg><span>Motores</span></button><button id="reopen" class="btn ghost sm" data-tip="Reinicia o app e carrega o código novo; os projetos em andamento continuam rodando"><svg class="i" aria-hidden="true"><use href="#i-retry"/></svg><span>Reabrir app</span></button></div>
+  <div id="sidefoot"><button id="reopen" class="btn ghost sm" data-tip="Reinicia o app e carrega o código novo; os projetos em andamento continuam rodando"><svg class="i" aria-hidden="true"><use href="#i-retry"/></svg><span>Reabrir app</span></button></div>
 </aside>
 
 <div id="main">

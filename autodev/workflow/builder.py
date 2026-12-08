@@ -13,9 +13,13 @@ from autodev.engines import agent, modelmem
 from autodev.engines.claude import claudemotor
 from autodev.engines.deepseek import deepseekkeys
 from autodev.engines.groq import groqbrain
+from autodev.engines.openrouter import orkeys
 from autodev.knowledge.context import build_pack
 from autodev.quality import uiquality, uxtasks
 from autodev.workflow import feedback
+
+ENV_FAIL = "AMBIENTE:"          # começo do problema quando o runner falha sem nenhum teste falhar: não é culpa do modelo
+
 
 
 class Builder:
@@ -25,6 +29,9 @@ class Builder:
             return claudemotor.ladder(list(task["models"]), key, pinned=True)
         m = self.p.cfg["models"].get(key) or self.p.cfg["models"]["build"]
         ladder = claudemotor.ladder(m if isinstance(m, list) else [m], key)       # Claude: fora (padrão) ou 2º degrau do código (ligado)
+        if key == "build":                        # dois degraus no mesmo modelo real (ex.: os dois `gemini-*` caindo no SenseNova) não é escalar
+            spares = [orkeys.spare(), claudemotor._name("medium") if claudemotor.usable("builder")[0] else None]   # outro modelo de verdade: OpenRouter, senão o Claude
+            ladder = agent.dedupe_ladder(ladder, agent.head, next((x for x in spares if x and x not in ladder), None))
         phase = {"build": "builder", "test": "tester", "research": "researcher"}.get(key, key)
         if not task:
             return ladder
@@ -155,7 +162,7 @@ class Builder:
             pend = r
             if not r.ok:
                 feedback = f"agente falhou: {r.error}"
-                if r.error.startswith("sem progresso") and pos // apm < len(bmodels) - 1:
+                if r.error.startswith(("sem progresso", "laço detectado")) and pos // apm < len(bmodels) - 1:
                     skip += apm - pos % apm - 1            # o mesmo degrau de novo só repetiria os ciclos sem melhora: o próximo assume já
                     self.log(f"  ↷ {model} empacou ({r.error[:90]}): o próximo degrau assume")
                 if not self._cut_but_changed(wt, r):
@@ -169,6 +176,8 @@ class Builder:
             problem, line, suites = self._check_build(t, wt, pdir, tester_sha, base)
             if problem:
                 feedback = problem
+                if problem.startswith(ENV_FAIL):
+                    pend = None                            # ambiente, não o modelo: não entra no livro de acertos (nem contra, nem a favor)
                 if line:
                     self.store.event("attempt_failed", task=tid, attempt=i + 1, model=model, line=line)
                     self.log(f"  ✗ tentativa {i + 1} ({model}): {'regressão — ' if 'QUEBROU' in problem else ''}{line}")
@@ -214,9 +223,13 @@ class Builder:
         if key and self._passed and self._passed[0] == key:        # o portão já aprovou exatamente estes arquivos
             return "", "", self._passed[1]
         one = self._suite(pdir, t["test_file"])
+        if verify.env_broken(one):
+            return f"{ENV_FAIL} o runner falhou sem nenhum teste falhar ({one.line()}):\n{verify.trim_failure(one.output)}", one.line(), {}
         if not one.ok:
             return f"O teste da tarefa ainda falha ({one.line()}):\n{verify.trim_failure(one.output)}", one.line(), {}
         full, flaky = self._full_suite(pdir, t["id"])
+        if verify.env_broken(full):
+            return f"{ENV_FAIL} a suíte falhou sem nenhum teste falhar ({full.line()}):\n{verify.trim_failure(full.output)}", full.line(), {}
         if not full.ok:
             return f"O teste da tarefa passa mas QUEBROU outros testes ({full.line()}):\n{verify.trim_failure(full.output)}", full.line(), {}
         if full.total < base.total + 1:

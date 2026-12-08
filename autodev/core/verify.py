@@ -8,7 +8,7 @@ import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import Dict, Optional
 
 from autodev.paths import REPO_ROOT
 
@@ -53,9 +53,19 @@ def parse_counts(out: str, code: int):
     return total, passed, failed
 
 
+def test_env() -> Dict[str, str]:
+    """Ambiente de teste ÚNICO: o do sistema e o do `run_command` do modelo (sem isso os testes de UX acusavam "AUTODEV_ENGINE ausente" só para o modelo)."""
+    return {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "CI": "1", "AUTODEV_ENGINE": str(REPO_ROOT)}  # sem .pyc velho mascarando edições rápidas
+
+
+def env_broken(s: Suite) -> bool:
+    """A rodada falhou sem nenhum teste falhar de verdade (nenhum contado, ou exit != 0 com 0 falhas): é ambiente, não culpa de quem escreveu o código."""
+    return not s.ok and (s.total == 0 or s.failed == 0)
+
+
 def run_cmd(cmd: str, cwd: Path, timeout: int = 300) -> Suite:
     t0 = time.time()
-    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "CI": "1", "AUTODEV_ENGINE": str(REPO_ROOT)}  # sem .pyc velho mascarando edições rápidas
+    env = test_env()
     # a saída vai para ARQUIVO, não para pipe: o Node que sai com process.exit() perde o que passar de 64 KB num pipe (o resumo e as falhas)
     with tempfile.TemporaryFile() as fo, tempfile.TemporaryFile() as fe:
         def read(f) -> str:

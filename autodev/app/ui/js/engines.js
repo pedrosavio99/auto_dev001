@@ -1,4 +1,4 @@
-// A JANELA DE MOTORES: uma página por motor (chaves, cotas, Claude, DeepSeek, SenseNova, Groq, execução).
+// A JANELA DE MOTORES: uma página por motor (chaves, cotas, Claude, DeepSeek, SenseNova, OpenRouter, Groq, execução).
 // Faz parte de UM programa só (scripts clássicos carregados em ordem por index.html): as funções e `let/const` do topo são compartilhadas.
 "use strict";
 /* ---------- Motores: janela de ajustes (barra lateral + uma página por motor) ---------- */
@@ -9,6 +9,7 @@ const PANES = [
   {id: "claude", nome: "Claude", icon: "sparkles", tile: "t-claude"},
   {id: "deepseek", nome: "DeepSeek", icon: "zap", tile: "t-ds"},
   {id: "sense", nome: "SenseNova", icon: "layers", tile: "t-sense"},
+  {id: "openrouter", nome: "OpenRouter", icon: "box", tile: "t-or"},
   {id: "groq", nome: "Groq", icon: "cpu", tile: "t-groq"},
   {id: "exec", nome: "Execução", icon: "sliders", tile: "t-gray"},
 ];
@@ -21,7 +22,7 @@ async function gact(path, body){
   const r = await api(path, body); if (r.ok === false) toast(r.erro || "não deu certo");
   if (r.testes) Object.assign(GT, r.testes);
   if (!r._offline && r.ok !== false) G = Object.assign({}, G, r);
-  else ["claude", "sense", "deepseek", "keys"].forEach(k => { if (r[k]) G[k] = r[k]; });
+  else ["claude", "sense", "deepseek", "openrouter", "keys"].forEach(k => { if (r[k]) G[k] = r[k]; });
   renderEngines(); pollCredits(); return r;
 }
 
@@ -76,10 +77,10 @@ function engineState(id){
     if (c.sem_cota_s) return {cls: "cota", txt: "volta em " + fmtLeft(c.sem_cota_s)};
     return c.ativo ? {cls: "ok", txt: "pronto"} : {cls: "cota", txt: "em pausa"};
   }
-  const v = id === "deepseek" ? g.deepseek : id === "sense" ? g.sense : {enabled: g.enabled, keys: g.keys};
+  const v = id === "deepseek" ? g.deepseek : id === "sense" ? g.sense : id === "openrouter" ? g.openrouter : {enabled: g.enabled, keys: g.keys};
   if (!v || !(v.keys || []).length) return {cls: "", txt: "sem chave"};
   if (!v.enabled) return off;
-  if (!v.keys.some(k => k.status === "ok")) return v.keys.some(k => k.status === "espera") ? {cls: "cota", txt: "em espera"} : {cls: "bad", txt: id === "deepseek" ? "sem saldo" : "recusada"};
+  if (!v.keys.some(k => k.status === "ok")) return v.keys.some(k => k.status === "espera") ? {cls: "cota", txt: "em espera"} : {cls: "bad", txt: id === "deepseek" || v.keys.some(k => k.status === "sem_saldo") ? "sem saldo" : "recusada"};
   if (id === "deepseek" && v.saldo != null && v.saldo < 0.5) return {cls: "cota", txt: "saldo baixo"};
   return {cls: "ok", txt: "pronto"};
 }
@@ -90,11 +91,12 @@ function engineSummary(id){
     return w ? {big: String(w.pct).replace(".", ",") + "%", sub: "da semana do plano usados · " + fmtTok(c.usado_24h) + " tokens do AutoDev hoje"} : {big: fmtTok(c.usado_24h), sub: "tokens hoje, de " + fmtTok(c.daily_cap)};
   }
   if (id === "deepseek") { const d = g.deepseek; return {big: d.keys.length && d.saldo != null ? fmtUsd(d.saldo) : "—", sub: d.keys.length ? "de saldo · " + fmtUsd(d.gasto_hoje.usd) + " gastos hoje" : "cole uma chave para começar"}; }
-  const keys = id === "sense" ? g.sense.keys : g.keys, ok = keys.filter(k => k.status === "ok").length;
+  const keys = id === "sense" ? g.sense.keys : id === "openrouter" ? g.openrouter.keys : g.keys, ok = keys.filter(k => k.status === "ok").length;
   return {big: keys.length ? ok + " de " + keys.length : "—", sub: keys.length ? "chaves prontas" : "cole uma chave para começar"};
 }
 function toggleEngine(id, v){ return gact(id === "claude" ? "/api/claude" : "/api/" + id + "/options", {enabled: v}); }
 function engineOn(id){ return id === "claude" ? G.claude.enabled : id === "groq" ? G.enabled : G[id].enabled; }
+const ENGS = ["claude", "deepseek", "sense", "openrouter", "groq"];
 
 /* chaves */
 /* cofre: a chave inteira só sai por pedido explícito desta tela (keyvault.py); nada é guardado aqui */
@@ -120,7 +122,7 @@ function saveFile(name, text, mime){
   setTimeout(() => URL.revokeObjectURL(u), 4000);
 }
 function exportKeys(box){
-  const g = group(box, "Levar as chaves com você", "Baixa ou copia TODAS as chaves inteiras (Claude, DeepSeek, SenseNova e Groq). O arquivo .txt pode ser colado inteiro em Adicionar chaves, em outra máquina. Guarde com cuidado: quem tem as chaves usa as suas contas.");
+  const g = group(box, "Levar as chaves com você", "Baixa ou copia TODAS as chaves inteiras (Claude, DeepSeek, SenseNova, OpenRouter e Groq). O arquivo .txt pode ser colado inteiro em Adicionar chaves, em outra máquina. Guarde com cuidado: quem tem as chaves usa as suas contas.");
   const w = el("div", "pacts");
   const baixar = (campo, ext, mime) => async () => {
     const d = await vault(); if (!d) return;
@@ -136,21 +138,21 @@ function exportKeys(box){
   g.appendChild(w);
 }
 function addKeys(box, hint){
-  const g = group(box, "Adicionar chave", "O prefixo diz o provedor: sk-ant- (Claude), gsk_ (Groq), sk- (DeepSeek ou SenseNova). As chaves ficam só neste computador, fora do git.");
+  const g = group(box, "Adicionar chave", "O prefixo diz o provedor: sk-ant- (Claude), sk-or-v1- (OpenRouter), gsk_ (Groq), sk- (DeepSeek ou SenseNova). As chaves ficam só neste computador, fora do git.");
   const w = el("div", "addk"), ta = field("keys", "Chaves de API", "", hint, "textarea"); ta.className = "kbox";
   w.append(ta, btn("Adicionar chaves", "plus", "primary", async () => {
     const text = ta.value; const r = await api("/api/keys/add", {text});
     if (r.ok === false) { toast(r.erro || "não deu certo"); return; }
     delete DR.keys; ta.value = ""; G = Object.assign({}, G, r);
     if (r.claude_novas) { wantApi = false; G = Object.assign(G, await api("/api/claude")); }
-    toast(r.added + " chave(s) adicionada(s)" + (r.claude_novas ? " · Claude passa a usar a chave de API" : "") + (r.deepseek_novas ? " · " + r.deepseek_novas + " DeepSeek" : "") + (r.sense_novas ? " · " + r.sense_novas + " SenseNova" : "") + (r.groq_novas ? " · " + r.groq_novas + " Groq" : "") + (r.duplicadas ? ", " + r.duplicadas + " já existia(m)" : ""), true);
+    toast(r.added + " chave(s) adicionada(s)" + (r.claude_novas ? " · Claude passa a usar a chave de API" : "") + (r.deepseek_novas ? " · " + r.deepseek_novas + " DeepSeek" : "") + (r.sense_novas ? " · " + r.sense_novas + " SenseNova" : "") + (r.openrouter_novas ? " · " + r.openrouter_novas + " OpenRouter" : "") + (r.groq_novas ? " · " + r.groq_novas + " Groq" : "") + (r.duplicadas ? ", " + r.duplicadas + " já existia(m)" : ""), true);
     renderEngines(); pollCredits();
   }));
   g.appendChild(w);
   exportKeys(box);
 }
 function keyRow(k, prov){
-  const base = "/api/" + prov, nm = prov === "deepseek" ? "DeepSeek" : prov === "sense" ? "SenseNova" : "Groq";
+  const base = "/api/" + prov, nm = prov === "deepseek" ? "DeepSeek" : prov === "sense" ? "SenseNova" : prov === "openrouter" ? "OpenRouter" : "Groq";
   const r = el("div", "krow"), t = el("div", "kt"), st = el("span", "pill " + (k.status === "ok" ? "ok" : k.status === "espera" ? "cota" : "bad"), k.status === "ok" ? "pronta" : k.status === "espera" ? "em espera " + fmtLeft(k.espera) : k.status === "sem_saldo" ? "sem saldo" : "recusada");
   const mk = el("span", "km", k.mask); let shown = false;
   const eyeb = btn("Mostrar", "eye", "ghost sm", async () => {
@@ -165,6 +167,8 @@ function keyRow(k, prov){
   const x = GT[k.id], info = el("div", "kinfo" + (x ? (x.ok ? (x.aviso || x.tem_modelo === false ? " warn" : " ok") : " bad") : (k.erro ? " bad" : "")));
   if (prov === "deepseek") info.textContent = x ? (x.ok ? "Funciona · saldo " + (x.saldo != null ? fmtUsd(x.saldo) : "?") + " · teste custou " + fmtUsd(x.custo_usd) : "Erro: " + (x.erro || "falhou")) : (k.erro ? k.erro : k.saldo != null ? "saldo " + fmtUsd(k.saldo) + " · " + k.usos + " chamada(s)" : "ainda não testada");
   else if (prov === "sense") info.textContent = x ? (x.ok ? "Funciona · " + Object.entries(x.modelos || {}).map(([m, v]) => m.replace("sensenova-", "") + ": " + v).join(" · ") : "Erro: " + (x.erro || Object.values(x.modelos || {}).join(" · ") || "falhou")) : (k.erro ? k.erro : k.usos ? k.usos + " chamada(s) · " + fmtTok(k.tokens) + " tokens" : "ainda não testada");
+  else if (prov === "openrouter") info.textContent = x ? (x.ok ? "Funciona · " + (x.gratis ? "conta grátis" : "conta com crédito") + (x.dia_limite != null ? " · " + x.dia_restante + " de " + x.dia_limite + " pedidos grátis restam hoje" : "") + (x.credito != null ? " · crédito " + fmtUsd(x.credito) : "") : "Erro: " + (x.erro || "falhou"))
+    : (k.erro ? k.erro : k.usos ? k.usos + " chamada(s) · " + k.hoje_gratis + " pedido(s) grátis hoje" + (k.custo ? " · " + fmtUsd(k.custo) : "") : "ainda não testada");
   else info.textContent = x ? (x.ok ? "Funciona" + (x.tpm ? " · limite de " + fmtTok(x.tpm) + " tokens por minuto" : "") + (x.tem_modelo === false ? " · o modelo escolhido não aparece nesta conta" : "") + (x.aviso ? " · " + x.aviso : "") : "Erro: " + (x.erro || "falhou"))
     : (k.erro ? k.erro : k.usos ? k.usos + " chamada(s) · " + fmtTok(k.tokens) + " tokens" + (k.tpm ? " · limite de " + fmtTok(k.tpm) + "/min" : "") : "ainda não testada");
   r.appendChild(info);
@@ -173,7 +177,7 @@ function keyRow(k, prov){
     Object.entries(k.pools || {}).forEach(([pn, p]) => { const d = el("div", "pool"); d.appendChild(meter("pool " + pn + (p.espera ? " · espera " + fmtLeft(p.espera) : ""), p.limite_5h ? 100 * p.h5 / p.limite_5h : 0, fmtTok(p.h5) + " em 5 h" + (p.limite_5h ? " de ~" + fmtTok(p.limite_5h) : "")));
       d.appendChild(el("div", "pf", fmtTok(p.d7) + " na semana" + (p.limite_5h ? "" : " · limite real desconhecido"))); pw.appendChild(d); });
     r.appendChild(pw);
-  } else {
+  } else if (prov !== "openrouter") {
     const lm = Object.entries(k.modelos || {}).filter(([, p]) => p.tpm || p.espera).map(([m, p]) => m.split("/").pop() + (p.tpm ? " " + fmtTok(p.tpm) + "/min" : "") + (p.espera ? " (espera " + fmtLeft(p.espera) + ")" : ""));
     if (lm.length) r.appendChild(el("div", "kinfo", "Limites medidos: " + lm.join(" · ")));
   }
@@ -189,7 +193,7 @@ function keyList(box, prov, keys, foot){
 /* páginas */
 function paneGeral(b){
   const g = G, cards = el("div", "cards");
-  ["claude", "deepseek", "sense", "groq"].forEach(id => {
+  ENGS.forEach(id => {
     const p = PANES.find(x => x.id === id), st = engineState(id), s = engineSummary(id), c = el("div", "ecard" + (engineOn(id) ? "" : " dim")), h = el("div", "eh");
     c.dataset.engine = id; c.tabIndex = 0; c.setAttribute("role", "button"); c.setAttribute("aria-label", "Abrir " + p.nome);
     h.append(etile(p), el("b", "", p.nome), swbtn("Ligar o " + p.nome, engineOn(id), v => toggleEngine(id, v)));
@@ -203,6 +207,8 @@ function paneGeral(b){
   if (ds && ds.enabled && ds.keys.length) ord.push("DeepSeek (principal)");
   if (g.gemini !== false) ord.push("Gemini");
   if (sn.enabled && sn.keys.length) ord.push("SenseNova (" + sn.keys.length + " chave" + (sn.keys.length > 1 ? "s" : "") + ")");
+  const orr = g.openrouter;
+  if (orr && orr.enabled && orr.keys.length) ord.push("OpenRouter (" + orr.keys.length + " chave" + (orr.keys.length > 1 ? "s" : "") + ")");
   if (g.enabled && g.keys.length) ord.push("Groq (" + g.keys.length + " chave" + (g.keys.length > 1 ? "s" : "") + ")");
   const how = group(b, "Como eles trabalham juntos");
   how.appendChild(row("Ordem de reserva", null, ord.length ? ord.join(", depois ") + "." : cl.enabled ? "Só o Claude." : "Nenhum motor ligado: o trabalho não anda."));
@@ -308,9 +314,20 @@ function paneSense(b){
   if (s.enabled) learning(b, "Aproveitamento", s.aprendizado, "sense", "SenseNova", x => s.use !== "primary" ? "só reserva" : x.tentativas_sense ? "pega " + x.tentativas_sense + " tentativa(s)" : "fora da frente");
   addKeys(b, "Cole a chave do SenseNova (sk-…)");
 }
+function paneOpenrouter(b){
+  const o = G.openrouter, L = o.limites;
+  hero(b, PANES[4], "OpenRouter", "Outro modelo de verdade na escada: entra quando dois degraus cairiam no mesmo motor.", engineState("openrouter"));
+  const use = group(b, null, "Modelos grátis (:free): " + L.por_minuto + " pedidos por minuto e " + L.dia_sem_credito + " por dia; com 10 créditos comprados, " + L.dia_com_credito + " por dia. Um turno de código faz dezenas de pedidos: sem créditos ele serve de reserva, não de motor principal.");
+  use.appendChild(swrow("Usar o OpenRouter", "Liga sozinho ao colar a primeira chave.", o.enabled, v => gact("/api/openrouter/options", {enabled: v})));
+  use.appendChild(swrow("Na frente de todos", "Desligado: só reserva e degrau diferente na escada do código.", o.use === "primary", v => gact("/api/openrouter/options", {use: v ? "primary" : "fallback"})));
+  const m = group(b, "Modelos", "O primeiro é o usado. Termine com :free para não gastar crédito; só modelos que aceitam ferramentas servem.");
+  modelsRow(m, "orm", "Modelos do OpenRouter, o primeiro é o usado", o.models || [o.model], "/api/openrouter/options");
+  keyList(b, "openrouter", o.keys, "Testar não gasta nada: lê o limite do dia e o crédito da conta.");
+  addKeys(b, "Cole a chave do OpenRouter (sk-or-v1-…)");
+}
 function paneGroq(b){
   const g = G;
-  hero(b, PANES[4], "Groq", "Trabalho pequeno e reserva.", engineState("groq"));
+  hero(b, PANES[5], "Groq", "Trabalho pequeno e reserva.", engineState("groq"));
   if (g.enabled && g.use === "primary" && g.na_frente === false) { const e = el("div", "perr warn"); e.append(ic("warn"), el("span", "", "Seus limites medidos (" + g.tpm_max.toLocaleString("pt-BR") + " tokens/min) não comportam um turno de código (mínimo " + g.tpm_minimo_na_frente.toLocaleString("pt-BR") + "): o Groq fica de reserva.")); b.appendChild(e); }
   const use = group(b, null);
   use.appendChild(swrow("Usar o Groq", "As chaves se revezam.", g.enabled, v => gact("/api/groq/options", {enabled: v})));
@@ -333,9 +350,9 @@ function paneExec(b){
     (mm.decisoes || []).slice(0, 4).forEach(d => m.appendChild(el("div", "pempty", d.texto)));
   }
   const f = group(b, "Onde ficam as chaves");
-  [(g.claude.conexao || {}).arquivo, g.deepseek.arquivo, g.sense.arquivo, g.arquivo].filter(Boolean).forEach(a => f.appendChild(el("div", "pempty mono", pretty(a))));
+  [(g.claude.conexao || {}).arquivo, g.deepseek.arquivo, g.sense.arquivo, (g.openrouter || {}).arquivo, g.arquivo].filter(Boolean).forEach(a => f.appendChild(el("div", "pempty mono", pretty(a))));
 }
-const RENDER = {geral: paneGeral, claude: paneClaude, deepseek: paneDeepseek, sense: paneSense, groq: paneGroq, exec: paneExec};
+const RENDER = {geral: paneGeral, claude: paneClaude, deepseek: paneDeepseek, sense: paneSense, openrouter: paneOpenrouter, groq: paneGroq, exec: paneExec};
 
 function renderEngines(){
   if (!G || !$("prefs").open) return;
@@ -343,7 +360,7 @@ function renderEngines(){
   PANES.forEach(p => {
     const b = el("button", "pnav" + (p.id === pane ? " on" : "")); b.dataset.p = p.id; b.setAttribute("aria-current", p.id === pane ? "page" : "false");
     b.append(etile(p), el("span", "lb", p.nome));
-    if (["claude", "deepseek", "sense", "groq"].includes(p.id)) { const st = engineState(p.id), d = el("i", "pdot " + st.cls); d.title = st.txt; b.appendChild(d); }
+    if (ENGS.includes(p.id)) { const st = engineState(p.id), d = el("i", "pdot " + st.cls); d.title = st.txt; b.appendChild(d); }
     b.onclick = () => showPane(p.id); nav.appendChild(b);
   });
   $("ptitle").textContent = PANES.find(p => p.id === pane).nome;

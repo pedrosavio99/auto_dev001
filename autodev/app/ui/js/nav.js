@@ -29,15 +29,19 @@ async function loadFolders(){
   const l = await api("/api/projects"); if (!Array.isArray(l)) return;
   const sig = JSON.stringify(l) + P + JSON.stringify(O && O.queue); if (sig === loadFolders.sig) return; loadFolders.sig = sig;
   if (!P || !l.some(f => f.name === P)) { P = l[0] ? l[0].name : ""; localStorage.setItem("proj", P); }
-  const box = $("folders"); box.textContent = "";
+  const box = $("folders"); box.textContent = ""; $("fcount").textContent = l.length ? String(l.length) : "";
   l.forEach(f => {
     const c = f.counts || {}, tot = (c.done || 0) + (c.pending || 0) + (c.running || 0) + (c.failed || 0), q = O && O.queue.indexOf(f.name) >= 0;
     const kind = f.running ? "run" : f.erro ? "fail" : c.failed ? "fail" : (c.done && !c.pending) ? "done" : "idle";
     const d = el("div", "folder" + (f.name === P ? " sel" : "") + (f.running ? " running" : "")); d.tabIndex = 0; d.setAttribute("role", "button");
     const st = el("div", "st " + kind); st.appendChild(ic(f.running ? "loader" : kind === "fail" ? "alert" : kind === "done" ? "check-c" : q ? "hourglass" : "folder", f.running ? "spin" : "")); d.appendChild(st);
     const bd = el("div", "bd"); bd.appendChild(el("div", "n", f.name)); bd.appendChild(el("div", "p", pretty(f.dir)));
-    if (f.counts) { bd.appendChild(el("div", "c", f.running ? "trabalhando · " + (c.done || 0) + "/" + tot : q ? "aguardando vaga" : c.failed ? c.failed + " com problema" : tot ? (c.done || 0) + "/" + tot + " concluídas" : "vazia"));
-      if (tot) { const m = el("div", "mini"), i = document.createElement("i"); i.style.width = Math.round(100 * (c.done || 0) / tot) + "%"; m.appendChild(i); bd.appendChild(m); } }
+    const frac = tot ? (c.done || 0) + "/" + tot : "";                                   // estado em PALAVRA + cor; o ícone só reforça
+    const [cls, word, det] = f.running ? ["run", "Trabalhando", frac] : q ? ["wait", "Na fila", "aguardando vaga"] : f.erro ? ["fail", "Erro", ""]
+      : c.failed ? ["fail", "Atenção", c.failed + " com problema" + (frac ? " · " + frac : "")] : (c.done && !c.pending) ? ["done", "Concluído", frac]
+      : tot ? ["idle", "Parado", frac + " concluídas"] : ["idle", "Vazio", ""];
+    const cl = el("div", "c"); cl.appendChild(el("span", "stw " + cls, word)); if (det) cl.appendChild(el("span", "", det)); bd.appendChild(cl);
+    if (tot) { const m = el("div", "mini"), i = document.createElement("i"); i.style.width = Math.round(100 * (c.done || 0) / tot) + "%"; m.appendChild(i); bd.appendChild(m); }
     d.appendChild(bd); d.onclick = () => { selectFolder(f.name); setView("proj"); }; d.onkeydown = e => { if (e.key === "Enter") d.onclick(); }; box.appendChild(d);
   });
   if (!l.length) { const e = el("div", "empty2"); e.append(ic("folder"), document.createTextNode("Nenhum projeto ainda. Use Abrir pasta.")); box.appendChild(e); renderWelcome(); }

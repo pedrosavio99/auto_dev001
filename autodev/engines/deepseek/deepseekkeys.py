@@ -309,7 +309,7 @@ def adjust_chain(chain: List[str]) -> List[str]:
 def identity(model: str, phase: Optional[str]) -> str:
     """Qual modelo de fato responderia a este degrau da escada? (para a memória de acertos; sem efeito colateral)"""
     from autodev.engines import runopts
-    if not available() or load()["use"] != "primary" or model.startswith(("deepseek:", "sense:", "groq:")):
+    if not available() or load()["use"] != "primary" or model.startswith(("deepseek:", "sense:", "groq:", "or:")):
         return model
     if model.startswith("claude"):
         return model

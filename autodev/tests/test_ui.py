@@ -143,7 +143,7 @@ class UiBrowserTest(unittest.TestCase):
             go("geral"); pg.fill("#pbody textarea", text); pg.click("#pbody button:has-text('Adicionar chaves')")
             pg.wait_for_function("document.querySelector('#pbody textarea').value === ''", timeout=8000)
         pg.click("#beng"); pg.wait_for_selector("#pbody .ecard")                                          # janela de ajustes: visão geral
-        self.assertEqual(pg.locator("#pbody .ecard").count(), 4); self.assertEqual(pg.locator(".pnav").count(), 6)
+        self.assertEqual(pg.locator("#pbody .ecard").count(), 5); self.assertEqual(pg.locator(".pnav").count(), 7)        # Claude, DeepSeek, SenseNova, OpenRouter, Groq
         pg.wait_for_selector("#pbody .pingbox"); self.assertIn("verificação de cota", body().lower()); self.assertTrue(pg.locator("#pbody button:has-text('Verificar agora')").is_visible())
         add("gsk_" + "Z" * 24 + " gsk_" + "Y" * 24)
         go("groq"); pg.wait_for_selector("#pbody .krow"); self.assertEqual(pg.locator("#pbody .krow").count(), 2); self.assertNotIn("Z" * 24, body())   # só o final da chave

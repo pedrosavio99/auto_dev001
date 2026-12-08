@@ -100,12 +100,12 @@ addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.key.toLower
 /* ---------- transparência: qual modelo está respondendo e quanto gastou ---------- */
 function engName(m){
   m = String(m || ""); let p = "", n = m;
-  if (/^deepseek:/.test(m)) { p = "DeepSeek "; n = m.slice(9).replace(/^deepseek-/, ""); } else if (/^sense:/.test(m)) { p = "SenseNova "; n = m.slice(6).replace(/^sensenova-/, ""); } else if (/^groq:/.test(m)) { p = "Groq "; n = m.slice(5).split("/").pop(); }
+  if (/^deepseek:/.test(m)) { p = "DeepSeek "; n = m.slice(9).replace(/^deepseek-/, ""); } else if (/^sense:/.test(m)) { p = "SenseNova "; n = m.slice(6).replace(/^sensenova-/, ""); } else if (/^groq:/.test(m)) { p = "Groq "; n = m.slice(5).split("/").pop(); } else if (/^or:/.test(m)) { p = "OpenRouter "; n = m.slice(3).split("/").pop().replace(/:free$/, " (grátis)"); }
   else if (/^gemini/.test(m)) { p = "Gemini "; n = m.replace(/^gemini-/, ""); } else if (/^claude/.test(m)) { p = "Claude "; n = m.replace(/^claude-/, ""); }
   n = n.replace(/-(low|medium|high)$/, " ($1)").replace(/-/g, " ").replace(/\b(\d) (\d)\b/, "$1.$2");
   return (p + n).replace(/\b([a-z])/g, c => c.toUpperCase()).replace(/\bGpt Oss\b/, "GPT-OSS").trim();
 }
-function engCls(m){ m = String(m || ""); return /^deepseek:/.test(m) ? "d" : /^sense:/.test(m) ? "s" : /^groq:/.test(m) ? "q" : /^claude/.test(m) ? "c" : "g"; }
+function engCls(m){ m = String(m || ""); return /^deepseek:/.test(m) ? "d" : /^sense:/.test(m) ? "s" : /^groq:/.test(m) ? "q" : /^or:/.test(m) ? "r" : /^claude/.test(m) ? "c" : "g"; }
 function fmtUsd(x){ x = x || 0; return "US$ " + x.toLocaleString("pt-BR", {minimumFractionDigits: 2, maximumFractionDigits: x < 0.1 ? 4 : 2}); }
 function engChip(m, tok, usd){ const c = el("span", "chipm " + engCls(m)); c.append(document.createTextNode(engName(m)), el("b", "", tok != null ? fmtTok(tok) + " tokens" + (usd ? " · " + fmtUsd(usd) : "") : "")); return c; }
 function renderEng(c){ if (!c.eng) return; const box = c.teng; box.textContent = ""; c.eng.forEach((t, m) => box.appendChild(engChip(m, t, c.usd && c.usd.get(m)))); }
@@ -129,8 +129,8 @@ function renderEngBar(){
 let U = null;
 function fmtTok(n){ n = n || 0; const f = (v, u) => (v >= 100 ? Math.round(v) : v >= 10 ? v.toFixed(1) : v.toFixed(2)).toString().replace(".", ",").replace(/,?0+$/, m => m.includes(",") ? "" : m) + u; return n >= 1e9 ? f(n / 1e9, "B") : n >= 1e6 ? f(n / 1e6, "M") : n >= 1e3 ? f(n / 1e3, "k") : String(n); }
 function fmtLeft(sec){ const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60); return d ? d + "d " + h + "h" : h ? h + "h " + String(m).padStart(2, "0") + "min" : m + "min"; }
-const FAMS = [["DeepSeek", "d"], ["Claude", "c"], ["SenseNova", "s"], ["Groq", "q"], ["Gemini", "g"], ["Outros", "o"]];     // ordem fixa: a cor segue o motor
-function famOf(m){ m = String(m || ""); return /^deepseek/.test(m) ? "DeepSeek" : /^claude/.test(m) ? "Claude" : /^sense/.test(m) ? "SenseNova" : /^groq/.test(m) ? "Groq" : /^gemini/.test(m) ? "Gemini" : "Outros"; }
+const FAMS = [["DeepSeek", "d"], ["Claude", "c"], ["SenseNova", "s"], ["OpenRouter", "r"], ["Groq", "q"], ["Gemini", "g"], ["Outros", "o"]];     // ordem fixa: a cor segue o motor
+function famOf(m){ m = String(m || ""); return /^deepseek/.test(m) ? "DeepSeek" : /^claude/.test(m) ? "Claude" : /^sense/.test(m) ? "SenseNova" : /^groq/.test(m) ? "Groq" : /^or:/.test(m) ? "OpenRouter" : /^gemini/.test(m) ? "Gemini" : "Outros"; }
 function famUsed(u){ return FAMS.map(([k, c]) => [k, c, (u.by_family || {})[k] || 0]).filter(x => x[2]).sort((a, b) => b[2] - a[2]); }
 function pctOf(v, total){ const p = 100 * v / (total || 1); return p > 0 && p < 1 ? "<1%" : Math.round(p) + "%"; }
 function usageBar(u, el0){
@@ -142,7 +142,7 @@ function usageBar(u, el0){
 let C = null;
 function renderCredits(){
   const box = $("credits"); if (!C || !C.linhas) return; box.hidden = !C.linhas.length;
-  const a = (S && S.active) || {}, live = running && a.task ? {d: "deepseek", s: "sense", q: "groq", c: "claude", g: "gemini"}[engCls(a.model_live || a.model)] : null;
+  const a = (S && S.active) || {}, live = running && a.task ? {d: "deepseek", s: "sense", r: "openrouter", q: "groq", c: "claude", g: "gemini"}[engCls(a.model_live || a.model)] : null;
   const rows = C.linhas.map(x => [x.id, x.nome, x.id === live ? "work" : x.estado, x.id === live ? "Trabalhando" : x.rotulo, x.resumo, x.id === "claude" && x.pct != null ? Math.min(100, Math.round(x.pct)) : null, x.nome + ": " + x.principal + (x.detalhe ? " · " + x.detalhe : "")]);
   once(box, rows, b => {
     const prontos = C.linhas.filter(x => x.estado === "ok" || x.estado === "aviso").length, head = el("div", "chead");

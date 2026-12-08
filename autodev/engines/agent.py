@@ -185,6 +185,7 @@ FALLBACKS: Dict[str, List[str]] = {
     "groq": ["gemini-4-neon-high", "gemini-3.8-flash-high"],
     "sense": ["gemini-4-neon-high", "gemini-3.8-flash-high"],
     "deepseek": ["gemini-4-neon-high", "gemini-3.8-flash-high"],
+    "or:": ["gemini-4-neon-high", "gemini-3.8-flash-high"],
 }
 MAX_QUOTA_WAIT = 3 * 3600
 
@@ -199,10 +200,11 @@ def model_chain(model: str) -> List[str]:
     from autodev.engines.deepseek import deepseekkeys
     from autodev.engines.groq import groqkeys
     from autodev.engines.groq import groqbrain
-    from autodev.engines.sense import sensekeys  # DeepSeek (motor principal), SenseNova e Groq entram na cadeia quando o dono ligou
+    from autodev.engines.openrouter import orkeys
+    from autodev.engines.sense import sensekeys  # DeepSeek (motor principal), SenseNova, OpenRouter e Groq entram na cadeia quando o dono ligou
     chain = claudemotor.shape_chain(chain, get_context().get("phase"))      # Claude de reserva: só se o dono ligou e há teto; senão sai
     live = [m for m in chain if not cooling(m)]
-    out = sensekeys.adjust_chain(groqbrain.adjust_chain(deepseekkeys.adjust_chain(live or chain)))     # todos sem cota: mantém a cadeia inteira (a política espera o reset e tenta de novo)
+    out = orkeys.adjust_chain(sensekeys.adjust_chain(groqbrain.adjust_chain(deepseekkeys.adjust_chain(live or chain))))     # todos sem cota: mantém a cadeia inteira (a política espera o reset e tenta de novo)
     from autodev.engines import runopts
     return out if runopts.gemini_on() else _without_gemini(out, model, get_context().get("phase"))
 
@@ -214,6 +216,7 @@ def _without_gemini(chain: List[str], asked: str, phase: Optional[str]) -> List[
     from autodev.engines.deepseek import deepseekkeys
     from autodev.engines.groq import groqkeys
     from autodev.engines.groq import groqbrain
+    from autodev.engines.openrouter import orkeys
     from autodev.engines.sense import sensekeys
     alive = [m for m in chain if not m.startswith("gemini")]
     if not claudemotor.is_claude(asked):
@@ -223,10 +226,30 @@ def _without_gemini(chain: List[str], asked: str, phase: Optional[str]) -> List[
     if claudemotor.usable(phase)[0]:
         return [claudemotor._name(claudemotor._effort(phase))]
     out = []                                                  # todos em espera: devolve os motores ligados e a política aguarda
-    for mod, prefix in ((deepseekkeys, "deepseek:"), (sensekeys, "sense:"), (groqkeys, "groq:")):
+    for mod, prefix in ((deepseekkeys, "deepseek:"), (sensekeys, "sense:"), (orkeys, "or:"), (groqkeys, "groq:")):
         c = mod.load()
         if c.get("enabled") and c.get("keys"):
             out.append(prefix + (c["models"]["flash"] if prefix == "deepseek:" else c["model"]))
+    return out
+
+
+def head(model: str) -> str:
+    """Quem responde DE VERDADE quando a escada pede `model` agora (o 1º da cadeia): o degrau `gemini-*` desligado vira outro motor."""
+    chain = model_chain(model)
+    return chain[0] if chain else model
+
+
+def dedupe_ladder(ladder: List[str], who: Callable[[str], str], spare: Optional[str]) -> List[str]:
+    """Escada sem falso escalonamento: um degrau que cai no MESMO modelo real de um degrau anterior vira `spare` (o reserva forte), se houver e
+    ainda não estiver na escada; sem reserva, fica como estava (as tentativas extras ainda levam o erro anterior)."""
+    out: List[str] = []
+    heads = set()
+    for m in ladder:
+        h = who(m)
+        if h in heads and spare and spare not in ladder and spare not in out:
+            m, h = spare, who(spare) or spare
+        heads.add(h)
+        out.append(m)
     return out
 
 
@@ -245,6 +268,9 @@ def call_model(prompt: str, cwd: Path, model: str, timeout: int = 900,
     if model.startswith("deepseek:"):
         from autodev.engines.deepseek import deepseek_agent
         return deepseek_agent.call_deepseek(prompt, cwd, model, timeout, on_event)
+    if model.startswith("or:"):
+        from autodev.engines.openrouter import or_agent
+        return or_agent.call_openrouter(prompt, cwd, model, timeout, on_event)
     if model.startswith("sense:"):
         from autodev.engines.sense import sense_agent
         return sense_agent.call_sense(prompt, cwd, model, timeout, on_event)

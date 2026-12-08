@@ -8,6 +8,7 @@ from autodev.engines import agent, credits, modelmem, pings, runopts, usage
 from autodev.engines.claude import claude_agent, claudemotor
 from autodev.engines.deepseek import deepseekkeys
 from autodev.engines.groq import groqbrain, groqkeys
+from autodev.engines.openrouter import orkeys
 from autodev.engines.sense import sensekeys
 
 
@@ -30,15 +31,16 @@ class EnginesApi:
                 anth, text = claude_agent.take_keys(text)                       # as da Anthropic saem primeiro (também começam com sk-)
                 if anth:
                     claude_agent.set_auth(key=anth[-1])
+                orr = orkeys.add_keys(text)                                     # sk-or-v1- antes: as outras regras de sk- não as pegam
                 g, n, ds = groqkeys.add_keys(text), sensekeys.add_keys(text), deepseekkeys.add_keys(text)
-                if not anth and not g["encontradas"] and not n["encontradas"] and not ds["encontradas"]:
-                    return {"ok": False, "erro": "não achei nenhuma chave. Anthropic começa com sk-ant-, Groq com gsk_, DeepSeek e SenseNova com sk-. Cole o texto com as chaves.", **groqbrain.view(), "sense": sensekeys.view(), "deepseek": deepseekkeys.view()}
-                if anth and not (g["encontradas"] or n["encontradas"] or ds["encontradas"]):
-                    return {"ok": True, "added": 1, "duplicadas": 0, "claude_novas": 1, "groq_novas": 0, "sense_novas": 0, "deepseek_novas": 0,
-                            "claude": claudemotor.summary(), **groqbrain.view(), "sense": sensekeys.view(), "deepseek": deepseekkeys.view()}
-                return {"ok": True, "added": g["added"] + n["added"] + ds["added"], "duplicadas": g["duplicadas"] + n["duplicadas"] + ds["duplicadas"],
-                        "groq_novas": g["added"], "sense_novas": n["added"], "deepseek_novas": ds["added"],
-                        **groqbrain.view(), "sense": sensekeys.view(), "deepseek": deepseekkeys.view()}
+                if not anth and not g["encontradas"] and not n["encontradas"] and not ds["encontradas"] and not orr["encontradas"]:
+                    return {"ok": False, "erro": "não achei nenhuma chave. Anthropic começa com sk-ant-, OpenRouter com sk-or-v1-, Groq com gsk_, DeepSeek e SenseNova com sk-. Cole o texto com as chaves.", **groqbrain.view(), "sense": sensekeys.view(), "deepseek": deepseekkeys.view(), "openrouter": orkeys.view()}
+                if anth and not (g["encontradas"] or n["encontradas"] or ds["encontradas"] or orr["encontradas"]):
+                    return {"ok": True, "added": 1, "duplicadas": 0, "claude_novas": 1, "groq_novas": 0, "sense_novas": 0, "deepseek_novas": 0, "openrouter_novas": 0,
+                            "claude": claudemotor.summary(), **groqbrain.view(), "sense": sensekeys.view(), "deepseek": deepseekkeys.view(), "openrouter": orkeys.view()}
+                return {"ok": True, "added": g["added"] + n["added"] + ds["added"] + orr["added"], "duplicadas": g["duplicadas"] + n["duplicadas"] + ds["duplicadas"] + orr["duplicadas"],
+                        "groq_novas": g["added"], "sense_novas": n["added"], "deepseek_novas": ds["added"], "openrouter_novas": orr["added"],
+                        **groqbrain.view(), "sense": sensekeys.view(), "deepseek": deepseekkeys.view(), "openrouter": orkeys.view()}
             if method == "POST" and path == "/api/deepseek/remove":
                 return {"ok": deepseekkeys.remove_key(str(b.get("id", ""))), "deepseek": deepseekkeys.view()}
             if method == "POST" and path == "/api/deepseek/options":
@@ -49,6 +51,14 @@ class EnginesApi:
                 return {"ok": True, "testes": {i: deepseekkeys.test_key(i) for i in ids}, "deepseek": deepseekkeys.view()}
             if method == "POST" and path == "/api/deepseek/balance":                    # saldo real, de graça
                 return {"ok": True, "saldos": deepseekkeys.refresh_balances(force=True), "deepseek": deepseekkeys.view()}
+            if method == "POST" and path == "/api/openrouter/remove":
+                return {"ok": orkeys.remove_key(str(b.get("id", ""))), "openrouter": orkeys.view()}
+            if method == "POST" and path == "/api/openrouter/options":
+                orkeys.set_options(b.get("enabled"), b.get("use"), b.get("models"))
+                return {"ok": True, "openrouter": orkeys.view()}
+            if method == "POST" and path == "/api/openrouter/test":                  # GET /key: de graça
+                ids = [str(b["id"])] if b.get("id") else [k["id"] for k in orkeys.load()["keys"]]
+                return {"ok": True, "testes": {i: orkeys.test_key(i) for i in ids}, "openrouter": orkeys.view()}
             if method == "POST" and path == "/api/sense/remove":
                 return {"ok": sensekeys.remove_key(str(b.get("id", ""))), "sense": sensekeys.view()}
             if method == "POST" and path == "/api/sense/options":
@@ -67,7 +77,7 @@ class EnginesApi:
                 return {"ok": True, "testes": {i: groqkeys.test_key(i) for i in ids}, **groqbrain.view()}
             if method == "GET" and path == "/api/groq":
                 return {"ok": True, "unlimited": runopts.unlimited(), "autopilot": runopts.autopilot(), "gemini": runopts.gemini_on(), "claude": claudemotor.summary(),
-                        "sense": sensekeys.view(), "deepseek": deepseekkeys.view(), "memoria": modelmem.summary(), **groqbrain.view()}
+                        "sense": sensekeys.view(), "deepseek": deepseekkeys.view(), "openrouter": orkeys.view(), "memoria": modelmem.summary(), **groqbrain.view()}
             if method == "GET" and path == "/api/credits":
                 return {"ok": True, **credits.summary()}
             if path == "/api/pings":

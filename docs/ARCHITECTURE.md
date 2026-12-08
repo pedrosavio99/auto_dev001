@@ -72,6 +72,9 @@ Gerado das docstrings: para mudar uma linha, mude a docstring do módulo e rode 
   - `groq_agent.py` — AGENTE SOBRE O GROQ: o Groq é só uma API de chat (não edita arquivos).
   - `groqbrain.py` — CÉREBRO DO GROQ: só age quando o interruptor do Groq está ligado e há chave.
   - `groqkeys.py` — CHAVES GROQ: várias chaves em rodízio para o Groq assumir o papel do Gemini quando ele acaba.
+- `openrouter/` — Motor OpenRouter: chaves e limites (`orkeys`) e o laço de agente sobre a API dele (`or_agent`).
+  - `or_agent.py` — AGENTE SOBRE O OPENROUTER: mesmo laço de ferramentas do Groq (`groq_agent.run_loop`), com o rodízio e os limites do OpenRouter.
+  - `orkeys.py` — CHAVES OPENROUTER: várias chaves em rodízio, limite grátis medido por dia e por minuto, e o lugar do OpenRouter na cadeia de mode…
 - `sense/` — Motor SenseNova: chaves coladas numa caixa só e cota MEDIDA (`sensekeys`), agente com o mesmo laço de ferramentas do Groq (`sense…
   - `sense_agent.py` — AGENTE SOBRE O SENSENOVA: mesmo laço de ferramentas do Groq (`groq_agent.run_loop`), com a escolha de chave/pool do SenseNova.
   - `sensekeys.py` — CHAVES SENSENOVA: várias chaves em rodízio, como o Groq, mas com a medida certa para um plano de CRÉDITOS (não de tokens/minuto).

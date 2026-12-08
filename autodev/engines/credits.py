@@ -9,6 +9,7 @@ from autodev.engines import pings, runopts
 from autodev.engines.claude import claudemotor
 from autodev.engines.deepseek import deepseekkeys
 from autodev.engines.groq import groqbrain, groqkeys
+from autodev.engines.openrouter import orkeys
 from autodev.engines.sense import sensekeys
 
 
@@ -38,6 +39,8 @@ def summary(now: Optional[float] = None) -> Dict[str, Any]:
         if sd is not None and sd <= 0:
             est = "sem"
         rot = ("Chave inválida" if all(k["status"] == "invalida" for k in d["keys"]) else "Sem saldo") if est == "sem" else "Pouco saldo" if est == "aviso" else "Pronto"
+        if not d["enabled"] and est != "sem":                 # desligado pelo dono: nenhum trabalho vai para ele, então não conta como pronto
+            est, rot = "pausa", "Desligado"
         rows.append(_row("deepseek", "DeepSeek", est, "saldo " + (_usd(sd) if sd is not None else "?"), det, None, True, rot,
                          f"saldo {_usd(sd) if sd is not None else '?'} · hoje {_usd(d['gasto_hoje']['usd'])}"))
     s = sensekeys.view(now)
@@ -48,6 +51,15 @@ def summary(now: Optional[float] = None) -> Dict[str, Any]:
         rows.append(_row("sense", "SenseNova", "ok" if livres else "sem", f"{livres} de {len(s['keys'])} chaves livres",
                          f"{_tok(h5)} em 5 h" + (" · a API ainda não recusou nada (limite real desconhecido)" if not limites else f" · limite observado ~{_tok(min(limites))}"), None,
                          rotulo="Pronto" if livres else "Sem cota", resumo=f"{livres}/{len(s['keys'])} chaves · {_tok(h5)} em 5 h"))
+    o = orkeys.view(now)
+    if o["keys"]:
+        livres = sum(1 for k in o["keys"] if k["status"] == "ok")
+        hoje = sum(k["hoje_gratis"] for k in o["keys"])
+        est, rot = ("ok", "Pronto") if livres else ("sem", "Sem cota" if any(k["status"] == "espera" for k in o["keys"]) else "Sem crédito")
+        if not o["enabled"] and est != "sem":
+            est, rot = "pausa", "Desligado"
+        rows.append(_row("openrouter", "OpenRouter", est, f"{livres} de {len(o['keys'])} chaves livres", f"{hoje} pedidos grátis hoje · modelo {o['model']}",
+                         rotulo=rot, resumo=f"{livres}/{len(o['keys'])} chaves · {hoje} pedidos hoje"))
     g = groqbrain.view(now)
     if g["keys"]:
         ok = sum(1 for k in g["keys"] if k["status"] == "ok")

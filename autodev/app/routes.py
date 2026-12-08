@@ -159,7 +159,7 @@ def make_handler(h: Harness):
                     if not keyvault.request_ok(self.headers.get("host", ""), self.headers.get("x-autodev-intent", ""), self.server.server_address[1]):
                         return self._json({"ok": False, "erro": "pedido recusado: só a tela do AutoDev, neste computador, pode ler as chaves"}, 403)
                     return self._json(keyvault.payload())
-                if path.startswith(("/api/groq", "/api/sense", "/api/deepseek", "/api/claude")) or path in ("/api/runopts", "/api/keys/add", "/api/pings", "/api/credits"):
+                if path.startswith(("/api/groq", "/api/sense", "/api/deepseek", "/api/openrouter", "/api/claude")) or path in ("/api/runopts", "/api/keys/add", "/api/pings", "/api/credits"):
                     return self._json(h.groq_api(method, path, self._body() if method == "POST" else {}))
                 if method == "GET" and path == "/api/usage":
                     return self._json(h.usage())

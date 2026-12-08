@@ -38,12 +38,17 @@ class CardStateTest(unittest.TestCase):
         r = self.rows()["deepseek"]
         self.assertEqual((r["estado"], r["rotulo"]), ("sem", "Sem saldo")); self.assertIn("saldo US$ 0,00", r["resumo"])
 
+    def test_desligado_com_saldo_nao_aparece_como_pronto(self):                   # caso real: desligado e com saldo baixo, o card dizia "Pronto" e "4 de 4 prontos"
+        deepseekkeys.add_keys(KEY); deepseekkeys.set_balance(deepseekkeys.key_id(KEY), 0.63); deepseekkeys.set_options(enabled=False)
+        r = self.rows()["deepseek"]
+        self.assertEqual((r["estado"], r["rotulo"]), ("pausa", "Desligado")); self.assertIn("saldo US$ 0,63", r["resumo"])
+
 
 class CardColorTest(unittest.TestCase):
     def test_cada_motor_tem_cor_na_barra(self):                                    # DeepSeek e SenseNova (os maiores) não tinham cor: sumiam
         fams = re.search(r"const FAMS = \[(.*?)\];\s", UI).group(1)
         classes = re.findall(r'\["\w+", "(\w)"\]', fams)
-        self.assertEqual(classes, ["d", "c", "s", "q", "g", "o"])
+        self.assertEqual(classes, ["d", "c", "s", "r", "q", "g", "o"])
         for c in classes:
             self.assertRegex(UI, r"\.ubar i\.%s\b[^{}]*\{background:var\(--e-%s\)|\.ubar i\.%s\b[^{}]*\{background:var\(--e-o\)" % (c, c, c), c)
 

@@ -6,7 +6,7 @@ Regras por código:
   - cada chamada ao modelo usa a PRÓXIMA chave do rodízio; 429 -> chave em espera (tempo que o Groq informou) e troca na hora;
     401 -> chave marcada inválida; todas em espera -> resultado de cota (a política espera/volta ao Gemini);
   - 413 (pacote maior que o limite de tokens/min do plano) NÃO é cota: devolve falha explicativa e a política passa ao próximo modelo;
-  - vigia de laço (mesmo comando, mesma saída) e histórico enxugado para não estourar a janela de contexto;
+  - vigia de laço (mesma chamada, mesma saída, mesmo alternando com outras, sem editar nada no meio: aviso na 3ª vez, corte na 5ª) e histórico enxugado para não estourar a janela de contexto;
   - vigia de PROGRESSO: ciclos de editar e testar que não passam nenhum teste a mais encerram a chamada (o degrau seguinte assume);
   - perto do limite de passos o modelo é mandado entregar o que já apurou (planejar/avaliar não perdem tudo no passo 80)."""
 from __future__ import annotations
@@ -37,6 +37,7 @@ CMD_TIMEOUT = 300
 MAX_GATE = 3                   # quantas vezes o "terminei" pode voltar para o modelo com o erro que o sistema mediu
 STALL_CYCLES = 5               # ciclos seguidos de editar+testar sem passar nenhum teste a mais (depois da 1ª rodada) encerram a chamada
 STEP_WRAP = 5                  # faltando estes passos para MAX_STEPS, o modelo é mandado entregar o resultado
+CYCLE_WARN = 3                 # a mesma chamada com a mesma saída pela 3ª vez sem editar nada (mesmo alternando A, B, A...): o modelo é avisado
 
 SYSTEM = ("Você é um agente de programação autônomo. Trabalhe SOMENTE no diretório atual, usando as ferramentas. "
           "Seja econômico: cada passo custa dinheiro. Use grep para achar antes de ler, leia só o trecho necessário (offset/limit), não releia arquivos que já leu, "
@@ -80,7 +81,8 @@ def _run_command(cwd: Path, command: str, bg: Optional[List[int]] = None) -> str
     """A saída vai para ARQUIVO e só o shell é esperado: um servidor posto em segundo plano não segura mais a chamada até o tempo limite.
     `bg` guarda o grupo de processos para matar o que sobrar no fim da chamada do agente (sem `bg`, mata na hora)."""
     with tempfile.TemporaryFile() as f:
-        p = subprocess.Popen(["bash", "-c", command], cwd=str(cwd), stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, start_new_session=True)
+        p = subprocess.Popen(["bash", "-c", command], cwd=str(cwd), stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, start_new_session=True,
+                             env=verify.test_env())           # o mesmo ambiente dos testes do sistema: o que passa para ele passa para o modelo
         with base._LOCK:
             base._ACTIVE.append(p)
         late = ""
@@ -333,7 +335,8 @@ def _loop(prompt: str, cwd: Path, name: str, timeout: int, on_event: Optional[Ca
     tokens = tools = bad_calls = cuts = 0
     cost = 0.0
     wrapped = False
-    last_sig, repeats = None, 0
+    seen: Dict[Any, int] = {}                              # vigia de ciclo: chamada+saída -> vezes desde a última edição
+    warned = False
     edited, stall, best = False, 0, None                   # vigia de progresso: editou desde o último teste? ciclos sem melhora, melhor (passaram, falharam)
     gate, gated = base.get_context().get("gate"), 0        # o runner confere o "terminei" por código (testes), na mesma conversa
     rfield = "reasoning_content" if keep_reasoning is True else (keep_reasoning or "")
@@ -416,7 +419,7 @@ def _loop(prompt: str, cwd: Path, name: str, timeout: int, on_event: Optional[Ca
                     messages.append({"role": "assistant", "content": text or "(terminei)"})
                     messages.append({"role": "user", "content": f"AINDA NÃO ESTÁ PRONTO. O sistema conferiu e achou isto:\n\n{problem}\n\nCorrija agora, com as ferramentas. "
                                                                 "Os arquivos que você já escreveu continuam na pasta."})
-                    last_sig, repeats = None, 0
+                    seen.clear()
                     stall, edited = 0, False                # o sistema mostrou o erro medido: a contagem de ciclos recomeça
                     continue
             return done(True, text)
@@ -424,6 +427,7 @@ def _loop(prompt: str, cwd: Path, name: str, timeout: int, on_event: Optional[Ca
         if rfield and msg.get(rfield) is not None:          # o raciocínio volta junto das ferramentas (DeepSeek exige; no SenseNova o modelo lembra o porquê)
             am[rfield] = msg[rfield]
         messages.append(am)
+        nudge = False
         for c in calls:
             fn = c.get("function") or {}
             tname = fn.get("name", "?")
@@ -441,13 +445,18 @@ def _loop(prompt: str, cwd: Path, name: str, timeout: int, on_event: Optional[Ca
                 out = run_tool(cwd, tname, args, bg)
                 emit({"tipo": "ferramenta", "ferramenta": tname, "resumo": _target(tname, args)[:200], "estado": "feito",
                       "saida": out[:700], "seg": round(time.time() - t1, 1)})
-                sig = (tname, json.dumps(args, sort_keys=True, ensure_ascii=False), out)
-                repeats = repeats + 1 if sig == last_sig else 1
-                last_sig = sig
-                if repeats >= base.LOOP_LIMIT:
-                    err = f"laço detectado: {repeats}x o mesmo comando com a mesma saída ({_target(tname, args)[:90]})"
-                    emit({"tipo": "erro", "resumo": err})
-                    return done(False, error=err)
+                if tname in ("write_file", "edit_file") and not out.startswith("ERRO"):
+                    seen.clear()                            # mudou arquivo: repetir a leitura ou o teste agora é legítimo
+                else:
+                    sig = (tname, json.dumps(args, sort_keys=True, ensure_ascii=False), out)
+                    seen[sig] = n = seen.get(sig, 0) + 1
+                    if n >= base.LOOP_LIMIT:
+                        err = f"laço detectado: {n}x o mesmo comando com a mesma saída, sem editar nada no meio ({_target(tname, args)[:90]})"
+                        emit({"tipo": "erro", "resumo": err})
+                        return done(False, error=err)
+                    if n == CYCLE_WARN and not warned:
+                        warned = nudge = True
+                        emit({"tipo": "cota", "resumo": f"repetição: {n}x a mesma chamada com a mesma saída ({_target(tname, args)[:90]}); avisei o modelo"})
                 if tname in ("write_file", "edit_file") and not out.startswith("ERRO"):
                     edited = True
                 elif tname == "run_command" and (tc := test_counts(out)):
@@ -463,6 +472,10 @@ def _loop(prompt: str, cwd: Path, name: str, timeout: int, on_event: Optional[Ca
                         emit({"tipo": "erro", "resumo": err})
                         return done(False, error=err)
             messages.append({"role": "tool", "tool_call_id": c.get("id", ""), "name": tname, "content": out})
+        if nudge:                                           # depois das respostas das ferramentas (a API exige essa ordem)
+            messages.append({"role": "user", "content": f"Atenção: você já fez a mesma chamada {CYCLE_WARN} vezes e recebeu a mesma saída, sem mudar nenhum arquivo "
+                                                        "no meio. Repetir não traz informação nova. Mude de abordagem agora: edite o código com o que já sabe, "
+                                                        "ou entregue o resultado (ou PRECISA: o que falta)."})
         if _trim(messages, limit_chars):
             emit({"tipo": "cota", "resumo": "contexto enxuto: saídas antigas de ferramenta mascaradas em lote (o cache recomeça uma vez)"})
     return done(False, error=f"{label}: passou de {MAX_STEPS} passos sem concluir")

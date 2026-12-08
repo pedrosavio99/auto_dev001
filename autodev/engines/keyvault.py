@@ -18,19 +18,20 @@ from typing import Any, Dict, List, Optional
 from autodev.engines.claude import claude_agent
 from autodev.engines.deepseek import deepseekkeys
 from autodev.engines.groq import groqkeys
+from autodev.engines.openrouter import orkeys
 from autodev.engines.sense import sensekeys
 
 INTENT = "export-keys"
-NOMES = {"claude": "Claude", "deepseek": "DeepSeek", "sense": "SenseNova", "groq": "Groq"}
+NOMES = {"claude": "Claude", "deepseek": "DeepSeek", "sense": "SenseNova", "openrouter": "OpenRouter", "groq": "Groq"}
 
 
 def collect() -> List[Dict[str, Any]]:
-    """Todas as chaves guardadas, inteiras, na ordem da tela (Claude, DeepSeek, SenseNova, Groq)."""
+    """Todas as chaves guardadas, inteiras, na ordem da tela (Claude, DeepSeek, SenseNova, OpenRouter, Groq)."""
     out: List[Dict[str, Any]] = []
     a = claude_agent.load_auth()
     if a.get("key"):
         out.append({"provider": "claude", "nome": NOMES["claude"], "id": "claude", "label": "chave de API", "key": a["key"], "added": 0})
-    for prov, mod in (("deepseek", deepseekkeys), ("sense", sensekeys), ("groq", groqkeys)):
+    for prov, mod in (("deepseek", deepseekkeys), ("sense", sensekeys), ("openrouter", orkeys), ("groq", groqkeys)):
         for k in mod.load().get("keys", []):
             out.append({"provider": prov, "nome": NOMES[prov], "id": k["id"], "label": k.get("label") or "", "key": k["key"], "added": k.get("added", 0)})
     return out
