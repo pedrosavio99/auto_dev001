@@ -48,7 +48,7 @@ def _when(e: Dict[str, Any]) -> Optional[float]:
         return None
 
 
-def _events(state_dir: Path) -> Iterable[Dict[str, Any]]:
+def read_events(state_dir: Path) -> Iterable[Dict[str, Any]]:
     try:
         with (Path(state_dir) / "events.jsonl").open(errors="replace") as f:
             for line in f:
@@ -74,7 +74,7 @@ def project_flow(state_dir: Path, since: Optional[float] = None) -> Dict[str, An
     delivered, failed = set(), set()
     done_in_window = 0
     done_by_day: Dict[str, int] = defaultdict(int)
-    for e in _events(state_dir):
+    for e in read_events(state_dir):
         k = e.get("kind") or ""
         if k == "task_done":
             delivered.add(e.get("task"))

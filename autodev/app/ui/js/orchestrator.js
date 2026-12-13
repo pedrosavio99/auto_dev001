@@ -24,10 +24,13 @@ function renderOrch(){
 function projCard(p, o){
   const c = p.counts || {}, tot = (c.done || 0) + (c.pending || 0) + (c.running || 0) + (c.failed || 0), a = p.active || {};
   const d = el("div", "pcard" + (p.running ? " run" : p.failed ? " fail" : "")); d.dataset.name = p.name;
+  d.tabIndex = 0; d.setAttribute("aria-label", "Ver por dentro: " + p.name);
+  d.onclick = e => { if (!e.target.closest("button")) openObserve(p.name); };
+  d.onkeydown = e => { if (e.key === "Enter" && e.target === d) openObserve(p.name); };
   const hd = el("div", "hd"), nm = el("div", "nm"); nm.append(document.createTextNode(p.name), el("small", "", pretty(p.dir)));
   const pill = el("span", "pill" + (p.running ? (a.cota ? " cota" : " on") : p.queued ? " info" : p.failed ? " bad" : (tot && !c.pending && !c.failed) ? " ok" : ""));
   pill.textContent = p.running ? (a.cota ? "aguardando cota" : "trabalhando") : p.queued ? "fila #" + p.queued : p.failed ? "pendências" : (tot && !c.pending) ? "concluído" : "parado"; hd.append(nm, pill); d.appendChild(hd);
-  const act = el("div", "act"); if (p.running) { act.appendChild(ic("loader", "spin")); const w = el("div"); w.append(el("b", "", (a.task || "iniciando") + (a.title ? " — " + a.title : "")), el("div", "mut", (FASE[a.phase] || a.phase || "") + (a.model ? " · " + a.model : "")), p.since ? el("div", "mut", "há " + secs(o.now - p.since)) : el("span")); act.appendChild(w); }
+  const act = el("div", "act"); if (p.running) { act.appendChild(ic("loader", "spin")); const w = el("div"); w.append(el("b", "", (a.task || "iniciando") + (a.title ? " — " + a.title : "")), el("div", "mut", (FASE[a.phase] || a.phase || "") + (a.model_live || a.model ? " · " + (a.model_live || a.model) : "")), p.since ? sinceLine(p.since, o.now) : el("span")); if (a.cota) w.appendChild(el("div", "waitmsg", a.cota.msg)); act.appendChild(w); }
   else { act.appendChild(ic(p.queued ? "hourglass" : "clock")); act.appendChild(el("span", "", p.queued ? "Esperando uma vaga (" + o.running + "/" + o.max_parallel + " em uso)." : p.erro ? p.erro : (c.pending ? c.pending + " tarefa(s) esperando para rodar." : "Nada na fila de trabalho."))); }
   d.appendChild(act);
   if (tot) { const m = el("div", "mini"), i = document.createElement("i"); i.style.width = Math.round(100 * (c.done || 0) / tot) + "%"; m.appendChild(i); d.appendChild(m); }
@@ -44,10 +47,12 @@ function projCard(p, o){
     if (me && !me.running && !me.queued) toast("Nada para fazer em " + p.name + ": abra o projeto e escreva uma ideia.", "info"); else toast(me && me.running ? p.name + " iniciado" : p.name + " entrou na fila", true, me && me.running ? "play" : "hourglass");
     O = r; renderOrch.sig = ""; renderOrch();
   }));
+  bs.append(btn("Por dentro", "activity", "sm", () => openObserve(p.name)));
   bs.append(btn("Abrir", "ext", "sm", () => { selectFolder(p.name); setView("proj"); }));
   d.appendChild(bs); return d;
 }
-function tickOrch(){ /* o cronômetro dos cartões acompanha o relógio sem reconstruir tudo */ }
+function sinceLine(since, at){ const d = el("div", "mut since", "há " + secs(at - since)); d.dataset.since = since; return d; }
+function tickOrch(){ document.querySelectorAll("#ogrid .since").forEach(d => { d.textContent = "há " + secs(O.now - Number(d.dataset.since)); }); }   // o relógio anda sem reconstruir os cartões
 $("omin").onclick = async () => { O = Object.assign(O || {}, await api("/api/orch/max", {n: ((O && O.max_parallel) || 2) - 1})); renderOrch.sig = ""; renderOrch(); };
 $("oplus").onclick = async () => { O = Object.assign(O || {}, await api("/api/orch/max", {n: ((O && O.max_parallel) || 2) + 1})); renderOrch.sig = ""; renderOrch(); };
 $("oauto").onclick = async () => { O = Object.assign(O || {}, await api("/api/orch/auto", {on: !(O && O.auto)})); renderOrch.sig = ""; renderOrch(); };

@@ -147,6 +147,21 @@
   <nav id="pside" aria-label="Seções"><div class="ptl">Motores e execução</div><div id="pnavs"></div></nav>
   <section id="pmain"><header id="phead"><h2 id="ptitle"></h2><button id="pclose" class="ibtn" aria-label="Fechar"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button></header><div id="pbody"></div></section>
 </dialog>
+<dialog id="obs" aria-labelledby="obstitle">
+  <header id="obshead">
+    <h2 id="obstitle"></h2><span id="obspill" class="pill"></span>
+    <select id="obstask" aria-label="Tarefa mostrada"></select>
+    <button id="obsclose" class="ibtn" aria-label="Fechar" title="Fechar (Esc)"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
+  </header>
+  <div id="obsalerts" role="status"></div>
+  <div id="obsstats"></div>
+  <div id="obsgraph"></div>
+  <div id="obsbar">
+    <span class="seg" id="obsseg" role="group" aria-label="Filtro dos logs"><button data-f="tudo" class="on">Tudo</button><button data-f="problema">Erros e esperas</button><button data-f="ferramenta">Ferramentas</button><button data-f="sistema">Sistema</button></span>
+    <button id="obsnode" class="btn sm" hidden></button>
+  </div>
+  <div id="obslog" tabindex="0" aria-label="Logs da tarefa"></div>
+</dialog>
 <dialog id="dlg2" style="max-width:460px"><h2 id="askt"></h2><div class="mut" id="askm" style="white-space:pre-wrap"></div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:18px"><button class="btn" id="askno">Cancelar</button><button class="btn primary" id="askyes">Confirmar</button></div></dialog>
 <script src="/ui/js/core.js"></script>
 <script src="/ui/js/nav.js"></script>
@@ -156,6 +171,7 @@
 <script src="/ui/js/dialogs.js"></script>
 <script src="/ui/js/engines.js"></script>
 <script src="/ui/js/orchestrator.js"></script>
+<script src="/ui/js/observe.js"></script>
 <script src="/ui/js/flow.js"></script>
 <script src="/ui/js/boot.js"></script>
 <script src="/autodev-feedback.js" data-autodev-feedback></script>

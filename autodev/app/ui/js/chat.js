@@ -52,6 +52,7 @@ function handleEvent(j){
   switch (j.kind) {
     case "task_start": { closeRound(); const prev = byTask.get(t), c = newRow(j, t, j.title || taskTitle(t)); setState(c, "run", prev ? "nova tentativa" : "em andamento"); byTask.set(t, c); cur = c; return; }
     case "agent_turn": { const c = t ? byTask.get(t) : (curRound && !curRound.done ? curRound : null); if (c && j.tokens) { const m = j.model_real || j.model; c.eng.set(m, (c.eng.get(m) || 0) + (j.tokens || 0)); if (j.usd) { c.usd = c.usd || new Map(); c.usd.set(m, (c.usd.get(m) || 0) + j.usd); } renderEng(c); } return; }
+    case "verificacao": return;                       // a reprovação já chega como attempt_failed; o detalhe fica em "Por dentro"
     case "test_red": if (t) { mile(rowOf(j), "flask", "Teste escrito e falhando como esperado (" + (j.cases || "?") + " casos)", j); return; } break;
     case "task_done": { const c = rowOf(j); c.done = true; c.fail.style.display = "none"; setState(c, "done", "concluída · " + secs(j.t - c.first)); mile(c, "commit", "Integrada ao projeto (" + (j.commit || "") + ") — " + (j.tests || ""), j, "ok"); return; }
     case "task_failed": case "task_fail": case "task_error": {

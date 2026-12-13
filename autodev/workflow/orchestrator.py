@@ -106,9 +106,16 @@ class Orchestrator:
             a["title"] = t.get("title", "")[:90]
         return a
 
+    def _world(self) -> Dict[str, Any]:
+        """Todos os projetos como estão agora, quantos rodam e quais esperam cota."""
+        projs = [self._info(n) for n in self.h.projects()]
+        running = [p for p in projs if p["running"]]
+        return {"projects": projs, "running": len(running), "quota": [p["name"] for p in running if (p.get("active") or {}).get("cota")]}
+
     def overview(self) -> Dict[str, Any]:
         d = self.load()
-        projs = [self._info(n) for n in self.h.projects()]
+        world = self._world()
+        projs = world["projects"]
         running = [p for p in projs if p["running"]]
         by_repo: Dict[str, List[str]] = {}
         for p in projs:
@@ -117,9 +124,8 @@ class Orchestrator:
             p["queued"] = d["queue"].index(p["name"]) + 1 if p["name"] in d["queue"] else 0
             p["sharesRepoWith"] = [n for n in by_repo.get(p.get("repo", ""), []) if n != p["name"]]
             p["blockedBy"] = next((q["name"] for q in running if q["name"] != p["name"] and q.get("repo") and q["repo"] == p.get("repo") and not q.get("repoSafe", True)), "")
-        quota = [p["name"] for p in running if (p.get("active") or {}).get("cota")]
         return {"max_parallel": d["max_parallel"], "auto": d["auto"], "queue": d["queue"], "running": len(running), "slots": max(0, d["max_parallel"] - len(running)),
-                "quota": quota, "projects": projs, "now": time.time(), "erro": self.last_error}
+                "quota": world["quota"], "projects": projs, "now": time.time(), "erro": self.last_error}
 
     # ---------------- decisão ----------------
     def tick(self) -> List[str]:
@@ -129,7 +135,7 @@ class Orchestrator:
             d = self.load()
             if not d["auto"] or not d["queue"]:
                 return started
-            ov = self.overview_unlocked(d)
+            ov = self._world()
             slots = d["max_parallel"] - ov["running"]
             keep: List[str] = []
             running_repos = {p["repo"] for p in ov["projects"] if p["running"] and p.get("repo") and not p.get("repoSafe", True)}   # só bloqueia repo com trabalhador sem proteção
@@ -152,11 +158,6 @@ class Orchestrator:
             d["queue"] = keep
             self.save(d)
         return started
-
-    def overview_unlocked(self, d: Dict[str, Any]) -> Dict[str, Any]:
-        projs = [self._info(n) for n in self.h.projects()]
-        running = [p for p in projs if p["running"]]
-        return {"projects": projs, "running": len(running), "quota": [p["name"] for p in running if (p.get("active") or {}).get("cota")]}
 
     # ---------------- laço em segundo plano ----------------
     def start(self) -> None:

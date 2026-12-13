@@ -326,3 +326,39 @@ dialog h2{margin:0 0 8px;font-size:18px;display:flex;align-items:center;gap:10px
 #credits .cr{padding-top:5px;margin-top:5px}#credits .cr .cd{display:none}#credits .cr .meter{margin-top:3px}
 #usage .ubar{margin:6px 0 5px;height:6px}#usage .ul{font-size:10.5px;gap:2px 8px}
 #folders{min-height:120px}
+
+/* ---------- por dentro de um projeto (modal do Orquestrador) ---------- */
+.pcard{cursor:pointer}.pcard .btns{flex-wrap:wrap}.pcard:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.pcard .waitmsg{color:var(--warn);font-size:11.5px}
+#obs{max-width:1220px;width:96vw;height:92vh;max-height:92vh;padding:0;overflow:hidden}
+#obs[open]{display:flex;flex-direction:column;overflow:auto}
+#obshead{display:flex;align-items:center;gap:12px;padding:14px 18px 10px;border-bottom:1px solid var(--line)}
+#obshead h2{margin:0;white-space:nowrap}
+#obstask{margin-left:auto;min-width:0;max-width:46%;background:#1c1c1e;border:1px solid var(--line2);border-radius:var(--r-sm);padding:5px 8px}
+#obsalerts{display:flex;flex-direction:column;gap:6px;padding:0 18px}#obsalerts .banner{margin:8px 0 0;padding:7px 12px;align-items:flex-start;font-size:12px}#obsalerts summary{cursor:pointer;color:var(--mut)}#obsalerts .why{color:var(--mut);font:11px/1.5 var(--mono)}
+#obsstats{display:flex;gap:6px;flex-wrap:wrap;padding:10px 18px 0}
+#obsgraph{overflow-x:auto;padding:4px 12px;flex-shrink:0}#obshead,#obsalerts,#obsstats,#obsbar{flex-shrink:0}#obsgraph svg{width:100%;min-width:900px;height:auto;display:block}
+#obsgraph .onode{cursor:pointer;outline:none}
+#obsgraph .onode rect,#obsgraph .eng rect{fill:var(--surface2);stroke:var(--line2);stroke-width:1.2}
+#obsgraph .onode:hover rect,#obsgraph .onode:focus-visible rect{stroke:var(--acc);stroke-width:2}
+#obsgraph .onode.sel rect{fill:#0a84ff26;stroke:var(--acc)}
+#obsgraph .nm{fill:var(--txt);font-size:12px;font-weight:650}#obsgraph .st{font-size:11px;font-weight:650;fill:var(--faint)}#obsgraph .sm{fill:var(--mut);font-size:10.5px}
+#obsgraph .feito rect{stroke:#30d15877}#obsgraph .feito .st{fill:var(--ok)}
+#obsgraph .falhou rect{stroke:var(--err)}#obsgraph .falhou .st{fill:var(--err)}
+#obsgraph .agora rect{stroke:var(--warn);stroke-width:2.4;stroke-dasharray:7 4;animation:obsflow 1s steps(8) infinite}#obsgraph .agora .st{fill:var(--warn)}
+#obsgraph .pendente{opacity:.6}#obsgraph .pulado rect{stroke-dasharray:3 4}
+#obsgraph .edge{fill:none;stroke:#ffffff30;stroke-width:1.4}#obsgraph .edge.back{stroke:var(--warn);stroke-dasharray:4 4}
+#obsgraph .edge.use{stroke:#64d2ff55}#obsgraph .edge.live{stroke:var(--warn);stroke-width:2;stroke-dasharray:7 4;animation:obsflow 1s steps(8) infinite}
+#obsgraph .elab{fill:var(--warn);font-size:10.5px;font-weight:650}
+#obsgraph marker path{fill:#ffffff50}
+@keyframes obsflow{to{stroke-dashoffset:-22}}
+#obsnode[hidden]{display:none}#obsseg button{white-space:nowrap}
+#obsbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 18px;border-top:1px solid var(--line)}
+#obslog{flex:1;min-height:170px;overflow:auto;padding:4px 18px 14px;font:12px/1.55 var(--mono)}
+.olog{display:grid;grid-template-columns:66px 56px 118px minmax(0,1fr);gap:10px;padding:3px 0;border-bottom:1px solid #ffffff08;align-items:baseline}
+.olog .h,.olog .w{color:var(--faint)}.olog .lv{font-weight:700;color:var(--faint)}
+.olog.erro .lv{color:var(--err)}.olog.aviso .lv{color:var(--warn)}.olog.ok .lv{color:var(--ok)}
+.olog .tx{word-break:break-word}.olog .tx small{color:var(--warn);font-weight:700}
+.olog details summary{cursor:pointer;color:var(--mut)}.olog pre{white-space:pre-wrap;word-break:break-word;margin:4px 0;color:var(--mut)}
+@media (max-width:700px){#obs[open]{overflow:auto}#obslog{flex:none;overflow:visible}.olog{grid-template-columns:62px 48px minmax(0,1fr)}.olog .w{display:none}
+  #obshead{flex-wrap:wrap}#obstask{order:3;flex-basis:100%;max-width:100%}#obsclose{margin-left:auto}#obsseg{max-width:100%;overflow-x:auto}#obsalerts,#obsstats,#obsgraph,#obsbar,#obshead{flex-shrink:0}}

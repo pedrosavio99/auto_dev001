@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import marshal
 import os
+import re
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
@@ -23,6 +24,29 @@ _TASKS: Dict[str, tuple] = {}        # arquivo -> (assinatura, tarefas serializa
 
 # quem quiser saber de cada lição registrada se inscreve aqui: (pasta de estado, texto, arquivos). O store não conhece quem escuta.
 LESSON_LISTENERS: List[Callable[[Path, str, Optional[List[str]]], None]] = []
+
+
+def tail_jsonl(path: Path, max_bytes: int) -> List[Dict[str, Any]]:
+    """Os registros do FIM de um .jsonl grande (só linhas inteiras); linha quebrada é pulada."""
+    try:
+        with Path(path).open("rb") as f:
+            size = f.seek(0, os.SEEK_END)
+            f.seek(max(0, size - max_bytes))
+            data = f.read()
+    except OSError:
+        return []
+    lines = data.split(b"\n")
+    if size > max_bytes:
+        lines = lines[1:]                       # a primeira veio cortada
+    out = []
+    for ln in lines:
+        try:
+            rec = json.loads(ln)
+        except ValueError:
+            continue
+        if isinstance(rec, dict):
+            out.append(rec)
+    return out
 
 
 class Store:
@@ -174,18 +198,13 @@ class Store:
         d = self.dir / "transcripts" / task_id
         d.mkdir(parents=True, exist_ok=True)
         n = len(list(d.glob("*.md"))) + 1
-        f = d / f"{n:02d}-{label}-{model}.md"
+        f = d / (f"{n:02d}-" + re.sub(r"[^\w.:+-]+", "_", f"{label}-{model}") + ".md")      # nome de modelo pode ter "/"
         f.write_text(
             f"# {task_id} · {label} · {model}\n- quando: {time.strftime('%Y-%m-%d %H:%M:%S')}\n- ok: {res.ok}\n"
             f"- segundos: {res.seconds:.1f}\n- tokens: {res.tokens}\n- erro: {res.error or '-'}\n\n"
             f"## Mudanças deixadas no worktree\n```\n{changes or '(nenhuma)'}\n```\n\n"
             f"## Resposta do agente\n{res.text or '(vazia)'}\n\n## Prompt enviado (completo)\n{prompt}\n")
         return f
-
-    def artifact(self, task_id: str, name: str, text: str) -> None:
-        d = self.dir / "transcripts" / task_id
-        d.mkdir(parents=True, exist_ok=True)
-        (d / name).write_text(text)
 
     # ---- lições (memória útil: curta e injetada nos prompts) ----
     def add_lesson(self, text: str, files: Optional[List[str]] = None) -> None:

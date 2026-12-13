@@ -173,7 +173,11 @@ class Builder:
                 return False, f"BLOQUEIO declarado pelo executor: {m.group(1)[:300]}"
             # tests são sagrados: reverte qualquer modificação em testes existentes
             self._protect_tests(wt, pdir, tester_sha, t.get("protect", []))
+            self.store.set_active(**{**self.store.active, "phase": "verificando"})
+            t0 = time.time()
             problem, line, suites = self._check_build(t, wt, pdir, tester_sha, base)
+            self.store.event("verificacao", task=tid, attempt=i + 1, ok=not problem, linha=line or (suites["suíte completa"].line() if suites else ""),
+                             seconds=round(time.time() - t0, 1))
             if problem:
                 feedback = problem
                 if problem.startswith(ENV_FAIL):

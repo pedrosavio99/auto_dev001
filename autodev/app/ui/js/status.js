@@ -7,6 +7,8 @@ const PHASE = {
   tester: {t: "Escrevendo o teste", w: "Primeiro um teste que precisa FALHAR; só depois o código. Assim dá para provar que o código resolveu de verdade.", step: 0},
   builder: {t: "Escrevendo o código", w: "Agora o código é escrito até o teste da tarefa e toda a suíte passarem.", step: 1},
   repairer: {t: "Consertando um erro", w: "Os testes já falhavam antes de mexer; isso é consertado primeiro.", step: 1},
+  verificando: {t: "Rodando os testes", w: "O código confere o teste da tarefa e a suíte inteira; o modelo não opina sobre o que passou.", step: 2},
+  integrando: {t: "Integrando ao projeto", w: "Passou nos testes: o trabalho vira commit e evidência.", step: 2},
   researcher: {t: "Pesquisando", w: "Buscando material e fontes com licença livre em vez de inventar.", step: 1},
   plan_turn: {t: "Planejando as tarefas", w: "Quebrando o pedido em tarefas pequenas, cada uma com um teste concreto."},
   assess_turn: {t: "Conferindo se o pedido foi atendido", w: "Um avaliador cético confere cada requisito com prova (testes, tela real)."},

@@ -188,6 +188,16 @@ FALLBACKS: Dict[str, List[str]] = {
     "or:": ["gemini-4-neon-high", "gemini-3.8-flash-high"],
 }
 MAX_QUOTA_WAIT = 3 * 3600
+FREE_ROUNDS = 3             # voltas inteiras sem motor em que vale o prazo do provedor; depois a espera dobra
+MAX_BACKOFF = 600
+
+
+def quota_wait(waits: List[int], rounds: int) -> int:
+    """Quanto esperar depois da volta `rounds` em que NENHUM motor respondeu. Sem o recuo, um 503 que persiste virava centenas de reenvios a cada 35 s."""
+    base_wait = min(waits) + 5
+    if rounds <= FREE_ROUNDS:
+        return base_wait
+    return max(base_wait, min(base_wait * 2 ** (rounds - FREE_ROUNDS), MAX_BACKOFF))
 
 
 def model_chain(model: str) -> List[str]:
@@ -285,6 +295,7 @@ def call_with_policy(prompt: str, cwd: Path, model: str, timeout: int = 900,
     emit = (lambda e: on_event(e) if on_event else None)
     t0 = time.time()
     _CTX.v = {**get_context(), "chars": len(prompt)}        # tamanho do pedido: trabalho pequeno vai primeiro para os motores gratuitos
+    rounds = 0
     while True:
         chain, waits, last = model_chain(model), [], None
         if not chain:                                           # nenhum motor configurado/livre: é ambiente (espera), nunca culpa da tarefa
@@ -313,7 +324,8 @@ def call_with_policy(prompt: str, cwd: Path, model: str, timeout: int = 900,
             nxt = chain[i + 1] if i + 1 < len(chain) else None
             why = {"quota": "cota esgotada", "modelo": "modelo indisponível", "rede": "serviço/rede instável"}.get(r.infra, "indisponível")
             emit({"tipo": "cota", "resumo": f"{why} em {m}" + (f" — tentando {nxt}" if nxt else "")})
-        wait = min(waits) + 5
+        rounds += 1
+        wait = quota_wait(waits, rounds)
         if _STOP.is_set() or time.time() - t0 + wait > MAX_QUOTA_WAIT:
             return last
         emit({"tipo": "cota", "resumo": f"todos os modelos indisponíveis (cota/rede) — retomo sozinho em {wait // 60}min{wait % 60:02d}s", "espera": wait})

@@ -317,6 +317,7 @@ class Runner(GitOps, Builder, Research, Goal):
     # ---------- fechamento: evidência + merge ----------
     def _finish(self, t: Dict[str, Any], wt: Path, branch: str, info: Dict[str, Any]) -> None:
         tid = t["id"]
+        self.store.set_active(**{**self.store.active, "phase": "integrando"})
         if tid in self._guards:                       # a guarda ajudou? (passou em até 2 tentativas) — é isso que decide se ela continua existindo
             learning.record(self.store, "outcome", task=tid, ok=True, attempts=int(self.store.get(tid).get("attempts") or 1))
             self._guards.pop(tid, None)
@@ -334,6 +335,9 @@ class Runner(GitOps, Builder, Research, Goal):
             pass
         ev = verify.write_evidence(self.p.evidence_dir, tid, sha, info["suites"],
                                    note=f"modelo={info['model']} tentativa={info['attempt']} tipo={t.get('kind', 'build')}")
+        snap = self.p.snapshot_if_dirty()             # arquivo mexido na pasta durante a tarefa: sem isto o git recusa e a entrega se perde
+        if snap:
+            self.log(f"• mudanças locais salvas em commit {snap} antes de integrar")
         try:
             git(self.p.repo, *GIT_ID, "merge", "--no-ff", "-q", "-m", f"autodev: {tid} {t['title']}", branch)
         except ProjectError as e:

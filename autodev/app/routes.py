@@ -171,6 +171,8 @@ def make_handler(h: Harness):
                     return self._json({"ok": True, **h.usage()})
                 if method == "GET" and path == "/api/flow":
                     return self._json(h.flow(float(q.get("dias", 0) or 0), float(q.get("agora", 0) or 0)))
+                if method == "GET" and path == "/api/observe":
+                    return self._json_if_changed(h.observe(q["p"], q.get("task", "")), volatile="now")
                 if method == "GET" and path == "/api/overview":
                     return self._json(h.orch.overview())
                 if method == "POST" and path == "/api/orch/enqueue":

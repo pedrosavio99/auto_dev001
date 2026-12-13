@@ -106,6 +106,7 @@ Gerado das docstrings: para mudar uma linha, mude a docstring do módulo e rode 
 - `git_ops.py` — GIT E WORKTREES do laço: cada tarefa roda num worktree descartável; aqui se cria, limpa, commita e protege testes.
 - `goal.py` — O MANDATO (`autodev do`): planejar → executar → avaliar em rodadas, mais a auditoria de UX periódica e a evidência final.
 - `handoff.py` — DOCUMENTOS GERADOS POR CÓDIGO a partir do disco: o HANDOFF.md (retomar sem perguntar nada) e o livro de motores MOTORES.md (o que…
+- `observe.py` — POR DENTRO DE UM PROJETO: o caminho de uma tarefa (nós, arestas, motores, espera) e os logs dela, montados do disco por código.
 - `orchestrator.py` — ORQUESTRADOR: trabalhar em vários projetos ao mesmo tempo sem pisar um no outro.
 - `planner.py` — Planejamento, triagem de falhas e avaliação de objetivo.
 - `priority.py` — ESCOLHER O MELHOR CAMINHO — por CÓDIGO, com motivo legível em cada escolha (nenhum modelo gasto para ordenar a fila).
@@ -175,6 +176,7 @@ cada projeto é um processo **próprio** (sessão separada): fechar ou reabrir o
 | mexer **num motor de IA** | a pasta do motor em `engines/` | `test_groq.py`, `test_deepseek.py`, `test_sensenova.py`, `test_claude_agent.py` |
 | mudar **a escolha do modelo / reservas / cota** | `engines/agent.py`, `engines/groq/groqbrain.py`, `engines/modelmem.py` | `test_groqbrain.py`, `test_groq.py` |
 | mudar **uma tela ou endpoint** do app | `app/routes.py` (URL), `app/harness.py` ou o mixin certo (`runs`, `views`, `products`, `engines_api`, `intake`), a tela em `app/ui/` (`index.html`, `ui.css`, `js/<área>.js`) | `test_app.py`, `test_ui*.py` |
+| ver **por dentro** de uma tarefa (grafo e logs) | `workflow/observe.py`, `app/ui/js/observe.js` | `test_observe.py` |
 | mudar **o piloto automático** | `workflow/supervisor.py` | `test_supervisor.py` |
 | mudar **o repositório/site publicado** | `delivery/release.py`, `templates/release/` | `test_release.py` |
 | entender **o que o AutoDev lembra** | `knowledge/memory.py`, `workflow/handoff.py` | `test_memory.py` |
