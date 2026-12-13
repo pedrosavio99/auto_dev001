@@ -107,6 +107,7 @@ Gerado das docstrings: para mudar uma linha, mude a docstring do módulo e rode 
 - `goal.py` — O MANDATO (`autodev do`): planejar → executar → avaliar em rodadas, mais a auditoria de UX periódica e a evidência final.
 - `handoff.py` — DOCUMENTOS GERADOS POR CÓDIGO a partir do disco: o HANDOFF.md (retomar sem perguntar nada) e o livro de motores MOTORES.md (o que…
 - `observe.py` — POR DENTRO DE UM PROJETO: o caminho de uma tarefa (nós, arestas, motores, espera) e os logs dela, montados do disco por código.
+- `obstext.py` — FRASES PARA GENTE: traduz as mensagens técnicas do laço e monta o resumo e o relatório do "Por dentro" (tela, botão Copiar e `aut…
 - `orchestrator.py` — ORQUESTRADOR: trabalhar em vários projetos ao mesmo tempo sem pisar um no outro.
 - `planner.py` — Planejamento, triagem de falhas e avaliação de objetivo.
 - `priority.py` — ESCOLHER O MELHOR CAMINHO — por CÓDIGO, com motivo legível em cada escolha (nenhum modelo gasto para ordenar a fila).

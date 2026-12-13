@@ -106,7 +106,7 @@ Os `.bat` só conferem o WSL (e explicam como instalar se faltar) e chamam o lan
 
 ### macOS
 
-Não foi testado. Python 3.10+, git e `./launchers/Iniciar-AutoDev.sh` devem funcionar; botões que chamam `xdg-open`/`notify-send` (abrir pasta no sistema, aviso na área de trabalho) são específicos de Linux.
+Não foi testado. Python 3.10+, git e `./launchers/Iniciar-AutoDev.sh` devem funcionar; botões que chamam `xdg-open` (abrir pasta no sistema) são específicos de Linux.
 
 ## Primeiros 5 minutos
 

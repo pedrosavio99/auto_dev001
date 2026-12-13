@@ -290,6 +290,16 @@ def call_model(prompt: str, cwd: Path, model: str, timeout: int = 900,
     return call_agy(prompt, cwd, model, timeout, on_event)
 
 
+def last_resort(chain: List[str]) -> List[str]:
+    """Voltas seguidas sem nenhum motor barato: o Claude, se o dono ligou e há teto, assume o código. Teste e pesquisa nunca ficam com ele."""
+    from autodev.engines.claude import claudemotor
+    phase = get_context().get("phase")
+    if phase not in claudemotor.EXECUTORS or any(claudemotor.is_claude(m) for m in chain) or not claudemotor.usable(phase)[0]:
+        return chain
+    name = claudemotor._name(claudemotor._effort(phase))
+    return chain if cooling(name) else chain + [name]
+
+
 def call_with_policy(prompt: str, cwd: Path, model: str, timeout: int = 900,
                      on_event: Optional[Callable[[Dict], None]] = None) -> AgentResult:
     emit = (lambda e: on_event(e) if on_event else None)
@@ -298,6 +308,8 @@ def call_with_policy(prompt: str, cwd: Path, model: str, timeout: int = 900,
     rounds = 0
     while True:
         chain, waits, last = model_chain(model), [], None
+        if rounds >= FREE_ROUNDS:
+            chain = last_resort(chain)
         if not chain:                                           # nenhum motor configurado/livre: é ambiente (espera), nunca culpa da tarefa
             waits, last = [300], AgentResult(False, "", 0.0, error="nenhum motor disponível agora: confira as chaves em Motores", quota=True, infra="quota")
         for i, m in enumerate(chain):

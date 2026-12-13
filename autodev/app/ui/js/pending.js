@@ -208,6 +208,3 @@ function summaryCard(s){
   b.appendChild(btn("Ver tarefas", "route", "ghost", () => openList("pt", "abertas")));
   d.appendChild(b); return d;
 }
-function notify(title, body){
-  try { if ("Notification" in window && Notification.permission === "granted" && document.hidden) new Notification(title, {body}); } catch (e) {}
-}

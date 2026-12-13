@@ -13,7 +13,7 @@ from autodev.core.project import home, Project, ProjectError
 from autodev.core.store import Store
 from autodev.engines import runopts
 from autodev.knowledge import diagnose, learning, memory
-from autodev.workflow import blackbox, flowmap, observe, planner, priority, requirements, suggestions
+from autodev.workflow import blackbox, flowmap, observe, obstext, planner, priority, requirements, suggestions
 from autodev.app import common
 
 
@@ -115,7 +115,8 @@ class Views:
     # ---------- por dentro de um projeto (modal do Orquestrador) ----------
     def observe(self, name: str, task: str = "") -> Dict[str, Any]:
         p = self.project(name)
-        return {"projeto": p.name, **observe.snapshot(p.state_dir, task, bool(self.runner(p)["running"]))}
+        d = observe.snapshot(p.state_dir, task, bool(self.runner(p)["running"]))
+        return {"projeto": p.name, **d, "relatorio": obstext.report(p.name, d)}
 
     # ---------- caixa-preta ----------
     def blackboxes(self, name: str) -> List[Dict[str, Any]]:

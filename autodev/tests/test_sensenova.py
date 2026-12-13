@@ -27,6 +27,7 @@ G1 = "gsk_" + "G" * 24
 class Fake:
     def __init__(self):
         self.modes, self.calls, self.models_seen, self.bad_models = {}, [], [], set()
+        self.fora = set()                                    # modelos fora do ar no servidor (503 em qualquer chave), como em 12/2026
         self.models = [{"id": "sensenova-6.8-flash", "output_modalities": ["text"]}, {"id": "sensenova-6.8-flash-lite", "output_modalities": ["text"]},
                        {"id": "sensenova-u1-fast", "output_modalities": ["image"]}]
 
@@ -54,6 +55,8 @@ def handler(fake):
             key, model = self._key(), body.get("model")
             fake.calls.append(key); fake.models_seen.append(model)
             mode = fake.modes.get(key, "ok")
+            if model in fake.fora:
+                return self._send(503, {"error": {"message": "engine is not available temporarily", "code": "503"}})
             if model in fake.bad_models:
                 return self._send(404, {"error": {"message": "model is not found", "type": "not_found_error", "code": "5"}})
             if mode == "401":
@@ -270,6 +273,46 @@ class AgentLoopTest(Base):
     def test_resposta_cortada_pelo_raciocinio_sem_texto_pede_para_agir(self):
         self.fake.modes = {K1: "cut", K2: "cut", K3: "cut"}
         r, _ = self.run_agent(); self.assertTrue(r.ok, r.error); self.assertEqual((self.cwd / "out/hello.txt").read_text(), "oi")
+
+
+class ModeloForaDoArTest(Base):
+    """O flash responde 503 em todas as chaves: a chamada segue no lite, as próximas nem tentam o flash, e ele volta sozinho depois."""
+    FLASH, LITE = "sensenova-6.8-flash", "sensenova-6.8-flash-lite"
+
+    def call(self):
+        evs = []
+        return sense_agent.call_sense("crie out/hello.txt", self.cwd, "sense:" + self.FLASH, 60, evs.append), evs
+
+    def setUp(self):
+        super().setUp(); sensekeys.add_keys(f"{K1}\n{K2}")
+
+    def test_flash_fora_do_ar_entrega_pelo_lite_e_avisa(self):
+        self.fake.fora = {self.FLASH}
+        r, evs = self.call()
+        self.assertEqual((r.ok, r.model, (self.cwd / "out/hello.txt").read_text()), (True, "sense:" + self.LITE, "oi"))
+        self.assertEqual(self.fake.models_seen, [self.FLASH, self.FLASH, self.LITE, self.LITE])
+        self.assertEqual(len([e for e in evs if "fora do ar" in e["resumo"]]), 1)
+        self.assertEqual(sensekeys.view()["fora"], [self.FLASH])
+
+    def test_durante_a_queda_nao_insiste_no_flash_e_depois_volta_sozinho(self):
+        self.fake.fora = {self.FLASH}; self.call(); self.fake.models_seen.clear()
+        self.call()
+        self.assertEqual(set(self.fake.models_seen), {self.LITE})
+        self.fake.fora = set(); self.fake.models_seen.clear()
+        later = time.time() + 301
+        self.assertEqual(sensekeys.pick([self.FLASH, self.LITE], now=later)["model"], self.FLASH)
+        self.assertEqual(sensekeys.view(later)["fora"], [])
+
+    def test_os_dois_fora_do_ar_continua_sendo_falha_de_rede(self):
+        self.fake.fora = {self.FLASH, self.LITE}
+        r, _ = self.call()
+        self.assertEqual((r.ok, r.infra), (False, "rede"))
+
+    def test_o_card_de_motores_diz_que_so_o_lite_responde(self):
+        from autodev.engines import credits
+        self.fake.fora = {self.FLASH}; self.call()
+        row = next(x for x in credits.summary()["linhas"] if x["id"] == "sense")
+        self.assertEqual((row["estado"], row["rotulo"], row["resumo"].split(" · ")[0]), ("aviso", "Só o lite", "flash fora do ar"))
 
 
 class AppTest(Base):

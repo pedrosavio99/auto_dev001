@@ -30,6 +30,7 @@ WIN_LONG = 7 * 86400           # janela longa (créditos semanais)
 COOL_FIRST = 20 * 60           # sem informação do erro: primeira espera; dobra a cada recusa seguida, até a janela curta
 COOL_MAX = WIN_SHORT
 BAD_MODEL_S = 3600
+OUTAGE_S = 5 * 60              # modelo fora do ar no servidor (503): tempo sem insistir nele; depois é tentado de novo sozinho
 
 
 def base_url() -> str:
@@ -166,6 +167,9 @@ def note_ok(kid: str, model: str, tokens: int, now: Optional[float] = None) -> N
         for old in [x for x in hours if int(x) < lo]:
             hours.pop(old, None)
         e.setdefault("models", {}).setdefault(model, {})["bad_until"] = 0
+        for other in s.values():                                    # respondeu com uma chave: o servidor voltou para todas
+            if isinstance(other, dict) and model in (other.get("models") or {}):
+                other["models"][model]["down_until"] = 0
     _upd(f)
 
 
@@ -195,12 +199,31 @@ def mark_model_bad(kid: str, model: str, seconds: float, reason: str) -> None:
     _upd(lambda s: s.setdefault(kid, {}).setdefault("models", {}).setdefault(model, {}).update(bad_until=time.time() + seconds, last_error=groqkeys.redact(reason)[:200]))
 
 
+def mark_down(model: str, reason: str, now: Optional[float] = None) -> None:
+    """O servidor recusa este modelo para todo mundo (503): nenhuma chave insiste nele por `OUTAGE_S`."""
+    until = (now or time.time()) + OUTAGE_S
+    ids = [k["id"] for k in load()["keys"]]
+
+    def f(s: Dict[str, Any]) -> None:
+        for kid in ids:
+            s.setdefault(kid, {}).setdefault("models", {}).setdefault(model, {}).update(down_until=until, last_error=groqkeys.redact(reason)[:200])
+    _upd(f)
+
+
+def down_models(now: Optional[float] = None) -> List[str]:
+    """Modelos configurados que estão fora do ar no servidor agora."""
+    now = now or time.time()
+    s, d = state(), load()
+    return [m for m in d["models"] if d["keys"] and all((s.get(k["id"], {}).get("models", {}).get(m, {}) or {}).get("down_until", 0) > now for k in d["keys"])]
+
+
 def kill(kid: str, reason: str) -> None:
     _upd(lambda s: s.setdefault(kid, {}).update(dead=True, last_error=groqkeys.redact(reason)[:200]))
 
 
 def _wait(e: Dict[str, Any], model: str, now: float) -> float:
-    return max(0.0, (e.get("pools", {}).get(pool_of(model), {}) or {}).get("cool_until", 0) - now, (e.get("models", {}).get(model, {}) or {}).get("bad_until", 0) - now)
+    m = e.get("models", {}).get(model, {}) or {}
+    return max(0.0, (e.get("pools", {}).get(pool_of(model), {}) or {}).get("cool_until", 0) - now, m.get("bad_until", 0) - now, m.get("down_until", 0) - now)
 
 
 def pick(models: List[str], exclude: Optional[set] = None, now: Optional[float] = None, est: int = 0) -> Dict[str, Any]:
@@ -294,7 +317,7 @@ def view(now: Optional[float] = None) -> Dict[str, Any]:
         keys.append({"id": k["id"], "label": k["label"], "mask": mask(k["key"]), "status": status, "espera": wait if status == "espera" else 0, "pools": pools,
                      "erro": e.get("last_error", ""), "usos": e.get("uses", 0), "tokens": e.get("tokens", 0)})
     return {"enabled": d["enabled"], "use": d["use"], "model": d["model"], "models": d["models"], "keys": keys, "arquivo": str(cfg_file()), "now": now,
-            "aprendizado": {ph: v for ph, v in groqbrain.stats().items()}, "base": base_url()}
+            "aprendizado": {ph: v for ph, v in groqbrain.stats().items()}, "base": base_url(), "fora": down_models(now)}
 
 
 # ---------------- HTTP ----------------

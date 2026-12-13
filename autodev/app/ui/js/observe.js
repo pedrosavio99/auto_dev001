@@ -4,15 +4,13 @@
 /* ---------- por dentro ---------- */
 const OBS = {p: "", task: "", data: null, memo: {}, sig: "", filtro: "tudo", no: "", timer: null};
 const OBS_STATE = {agora: "agora", feito: "feito", falhou: "falhou", pulado: "pulado", pendente: "pendente"};
-const OBS_LEVEL = {erro: "ERRO", aviso: "AVISO", ok: "OK", info: "info"};
-const OBS_WHO = {sistema: "código", motor: "motor", ferramenta: "ferramenta", agente: "agente"};
 const obsTok = n => n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1).replace(".", ",") + "M" : n >= 1e3 ? Math.round(n / 1e3) + "k" : String(n || 0);
 const obsCut = (s, n) => s.length > n ? s.slice(0, n - 1) + "…" : s;
 
 function openObserve(name){
   Object.assign(OBS, {p: name, task: "", data: null, memo: {}, sig: "", no: ""});
   $("obstitle").textContent = name; $("obspill").textContent = "carregando"; $("obspill").className = "pill";
-  ["obsalerts", "obsstats", "obsgraph", "obslog", "obstask"].forEach(id => { $(id).textContent = ""; }); $("obsgraph").dataset.task = ""; $("obstask").dataset.sig = "";
+  ["obsstats", "obsresumo", "obsgraph", "obslog", "obstask"].forEach(id => { $(id).textContent = ""; }); $("obsgraph").dataset.task = ""; $("obstask").dataset.sig = "";
   if (!$("obs").open) $("obs").showModal();
   clearInterval(OBS.timer); OBS.timer = setInterval(() => { if (!document.hidden) pollObserve(); }, 2000);
   pollObserve();
@@ -32,22 +30,14 @@ function renderObserve(){
     d.tarefas.forEach(t => { const o = el("option", "", t.id + " · " + t.title); o.value = t.id; o.selected = !!d.tarefa && t.id === d.tarefa.id; sel.appendChild(o); });
     sel.hidden = !d.tarefas.length;
   }
-  const al = $("obsalerts"); al.textContent = "";
-  if (d.alertas.length) {                                       // um quadro só: o grafo e os logs não podem ser empurrados para fora
-    const b = el("div", "banner"), tx = el("div"); b.append(ic("alert"), tx);
-    d.alertas.forEach(a => tx.appendChild(el("div", "", a)));
-    if (d.espera && d.espera.motivos.length) {
-      const det = document.createElement("details"); det.open = innerHeight >= 820 && innerWidth > 700;
-      det.appendChild(el("summary", "", "Por que cada motor não respondeu (" + d.espera.motivos.length + ")")); d.espera.motivos.forEach(m => det.appendChild(el("div", "why", m))); tx.appendChild(det);
-    }
-    al.appendChild(b);
-  }
   const st = $("obsstats"); st.textContent = "";
   if (d.tarefa) {
     st.append(chipm("target", d.tarefa.id + (d.tarefa.req ? " · " + d.tarefa.req : "")), chipm("retry", d.totais.execucoes + " execução(ões) · tentativa " + (d.tarefa.attempts || 0)),
       chipm("bot", d.totais.turnos + " chamada(s) · " + obsTok(d.totais.tokens) + " tokens"), chipm("clock", secs(d.totais.segundos) + " de máquina"));
     if (d.agora && d.agora.modelo) st.appendChild(chipm("cpu", "agora: " + d.agora.modelo));
+    if (d.espera) st.appendChild(chipm("hourglass", "sem motor há " + d.espera.voltas + " voltas", "warn"));
   }
+  const sum = $("obsresumo"); sum.textContent = ""; (d.resumo || []).forEach((line, i) => sum.appendChild(el(i ? "div" : "b", "", line)));
   drawObserve(d); renderObsLog();
 }
 function svgEl(tag, attrs, text){ const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; return e; }
@@ -110,14 +100,18 @@ function renderObsLog(){
   const rows = d.logs.filter(keep); box.textContent = "";
   if (!rows.length) box.appendChild(emptyBox("search", "Nada neste filtro."));
   rows.forEach(l => {
-    const r = el("div", "olog " + l.nivel), tx = el("div", "tx");
-    if (l.detalhe) { const det = document.createElement("details"); det.dataset.k = l.t + l.texto; det.open = open.has(det.dataset.k); det.append(el("summary", "", l.texto), el("pre", "", l.detalhe)); tx.appendChild(det); }
-    else tx.appendChild(document.createTextNode(l.texto));
-    if (l.vezes > 1) tx.appendChild(el("small", "", "  " + l.vezes + " vezes"));
-    r.append(el("span", "h", hhmmss(l.t)), el("span", "lv", OBS_LEVEL[l.nivel]), el("span", "w", OBS_WHO[l.origem]), tx); box.appendChild(r);
+    const r = el("div", "olog " + l.nivel), tx = el("div", "tx"), more = [l.bruto, l.detalhe].filter(Boolean).join("\n");
+    const many = l.vezes > 1 ? el("small", "", "  " + l.vezes + " vezes desde " + hhmmss(l.desde).slice(0, 5)) : "";
+    if (more) { const det = document.createElement("details"), sm = el("summary", "", l.texto); sm.append(many); det.dataset.k = l.desde + l.texto; det.open = open.has(det.dataset.k); det.append(sm, el("pre", "", more)); tx.appendChild(det); }
+    else tx.append(l.texto, many);
+    r.append(el("span", "h", hhmmss(l.t)), el("span", "w", l.etapa), tx); box.appendChild(r);
   });
   box.scrollTop = stick ? box.scrollHeight : top;
 }
+$("obscopy").onclick = async () => {
+  const text = (OBS.data || {}).relatorio || "";
+  try { await navigator.clipboard.writeText(text); toast("Resumo copiado. Cole na conversa.", true); } catch (e) { toast("Não consegui copiar. No terminal: autodev observe " + OBS.p); }
+};
 $("obsclose").onclick = () => $("obs").close();
 $("obs").addEventListener("close", () => { clearInterval(OBS.timer); });
 $("obstask").onchange = () => { Object.assign(OBS, {task: $("obstask").value, memo: {}, sig: "", no: ""}); $("obslog").textContent = ""; pollObserve(); };

@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional
 
 from autodev.core.project import home, Project, ProjectError, worker_is_repo_safe
 from autodev.core.store import Store
+from autodev.workflow import observe
 
 DEFAULT_MAX = 2
 MAX_LIMIT = 6
@@ -75,6 +76,25 @@ class Orchestrator:
         self.tick()
         return {"ok": True, **self.overview()}
 
+    def start_now(self, name: str) -> Dict[str, Any]:
+        """O dono clicou "Iniciar agora": vale mesmo com o início automático desligado (ele só governa a fila andar sozinha)."""
+        if name not in self.h.projects():
+            return {"ok": False, "erro": f"projeto '{name}' não encontrado"}
+        with self.lock:
+            d, world = self.load(), self._world()
+            info = next((p for p in world["projects"] if p["name"] == name), {})
+            busy = any(p["running"] and p.get("repo") == info.get("repo") and not p.get("repoSafe", True) for p in world["projects"] if p["name"] != name)
+            if not info.get("running"):
+                if world["running"] >= d["max_parallel"] or busy:
+                    d["queue"] = d["queue"] if name in d["queue"] else d["queue"] + [name]
+                else:
+                    res = self.h.start(name)
+                    if not res.get("ok"):
+                        return {"ok": False, "erro": res.get("erro")}
+                    d["queue"] = [x for x in d["queue"] if x != name]
+                self.save(d)
+        return {"ok": True, **self.overview()}
+
     def dequeue(self, name: str) -> Dict[str, Any]:
         with self.lock:
             d = self.load(); d["queue"] = [x for x in d["queue"] if x != name]; self.save(d)
@@ -121,6 +141,8 @@ class Orchestrator:
         for p in projs:
             by_repo.setdefault(p.get("repo", ""), []).append(p["name"])
         for p in projs:
+            if "erro" not in p:                                        # só a tela precisa do caminho; o `tick` não paga por ele
+                p["trilha"] = observe.card(self.h.project(p["name"]).state_dir, p["running"])
             p["queued"] = d["queue"].index(p["name"]) + 1 if p["name"] in d["queue"] else 0
             p["sharesRepoWith"] = [n for n in by_repo.get(p.get("repo", ""), []) if n != p["name"]]
             p["blockedBy"] = next((q["name"] for q in running if q["name"] != p["name"] and q.get("repo") and q["repo"] == p.get("repo") and not q.get("repoSafe", True)), "")

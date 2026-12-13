@@ -59,7 +59,6 @@ async function poll(){
   S = s; skew = s.now - Date.now() / 1000; running = s.runner.running;
   if (wasRunning === true && !running) {                      // acabou de terminar
     pollTL().then(() => { closeRound(); $("tlc").appendChild(summaryCard(s)); pinned = true; toBottom(); });
-    notify("AutoDev · " + s.project + " terminou", (s.counts.done || 0) + " concluída(s)" + (s.counts.failed ? ", " + s.counts.failed + " falhou(aram)" : ""));
   }
   wasRunning = running;
   $("ttl").textContent = s.project; $("tpath").textContent = pretty(s.dir).split("/").slice(-3).join("/");
@@ -107,7 +106,6 @@ async function sendSuggestion(){
 }
 async function send(){
   if (running) return sendSuggestion();
-  try { if ("Notification" in window && Notification.permission === "default") Notification.requestPermission(); } catch (e) {}
   const idea = $("txt").value.trim(), sb = $("send"); sb.classList.add("busy"); const r = await api("/api/start", {p: P, idea: idea || undefined}); sb.classList.remove("busy");
   if (r.ok === false) return toast(r.erro || "não consegui iniciar");
   $("txt").value = ""; $("txt").style.height = "auto"; wasRunning = true; toast("Trabalho iniciado", true, "play"); setTimeout(() => { poll(); pollTL(); }, 300);

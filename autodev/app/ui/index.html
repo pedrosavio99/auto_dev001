@@ -124,7 +124,6 @@
       <span class="lbl">Iniciar a fila sozinho <button class="switch on" id="oauto" role="switch" aria-checked="true" aria-label="Iniciar a fila sozinho"></button></span>
       <button class="btn danger" id="ostopall"><svg class="i" aria-hidden="true"><use href="#i-stop"/></svg><span>Parar tudo</span></button>
     </div>
-    <div id="obanners"></div>
     <div id="okpis"></div>
     <div id="ogrid"></div>
   </section>
@@ -153,12 +152,13 @@
     <select id="obstask" aria-label="Tarefa mostrada"></select>
     <button id="obsclose" class="ibtn" aria-label="Fechar" title="Fechar (Esc)"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
   </header>
-  <div id="obsalerts" role="status"></div>
   <div id="obsstats"></div>
+  <div id="obsresumo" aria-live="polite"></div>
   <div id="obsgraph"></div>
   <div id="obsbar">
     <span class="seg" id="obsseg" role="group" aria-label="Filtro dos logs"><button data-f="tudo" class="on">Tudo</button><button data-f="problema">Erros e esperas</button><button data-f="ferramenta">Ferramentas</button><button data-f="sistema">Sistema</button></span>
     <button id="obsnode" class="btn sm" hidden></button>
+    <button id="obscopy" class="btn sm" title="Copia o resumo, o caminho e os logs em texto, para colar numa conversa">Copiar resumo</button>
   </div>
   <div id="obslog" tabindex="0" aria-label="Logs da tarefa"></div>
 </dialog>

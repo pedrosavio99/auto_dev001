@@ -197,7 +197,6 @@ body.noside #side{margin-left:-272px}
 .stepper{display:inline-flex;align-items:center;border:1px solid var(--line2);border-radius:var(--r-sm);overflow:hidden;background:var(--surface)}.stepper b{min-width:34px;text-align:center;font-variant-numeric:tabular-nums}.stepper .ibtn{border-radius:0;width:30px;height:30px}
 .switch{position:relative;width:38px;height:22px;border-radius:99px;background:#ffffff29;border:0;cursor:pointer;transition:background .2s;flex-shrink:0;padding:0}.switch::after{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px #0007;transition:transform .2s var(--ease)}.switch.on{background:var(--ok)}.switch.on::after{transform:translateX(16px)}
 .lbl{font-size:12px;color:var(--mut);display:inline-flex;align-items:center;gap:8px}
-.banner{display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:11px;margin-bottom:14px;background:var(--warn-bg);border:1px solid #ff9f0a44;color:#fcd34d}.banner.info{background:var(--info-bg);border-color:#64d2ff44;color:#93c5fd}
 #okpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:16px}#okpis .kpi{padding:12px 14px}#okpis .kpi b{font-size:24px}
 #ogrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:12px}
 .pcard{border:1px solid var(--line);border-radius:14px;background:linear-gradient(180deg,var(--surface2),var(--surface));padding:14px 15px;display:flex;flex-direction:column;gap:10px;position:relative;overflow:hidden;transition:border-color .2s,transform .15s,box-shadow .2s}
@@ -329,15 +328,18 @@ dialog h2{margin:0 0 8px;font-size:18px;display:flex;align-items:center;gap:10px
 
 /* ---------- por dentro de um projeto (modal do Orquestrador) ---------- */
 .pcard{cursor:pointer}.pcard .btns{flex-wrap:wrap}.pcard:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.pcard .waitmsg{color:var(--warn);font-size:11.5px}
+.pcard .waitmsg{color:var(--warn);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.pcard .act b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.trail{display:flex;flex-direction:column;gap:5px}.trail .where{font-size:11.5px;color:var(--mut)}
+.seg9{display:grid;grid-template-columns:repeat(9,1fr);gap:3px}.seg9 i{height:7px;border-radius:3px;background:#ffffff14}
+.seg9 i.feito{background:var(--ok)}.seg9 i.falhou{background:var(--err)}.seg9 i.agora{background:var(--warn);animation:pulse 1.1s steps(6) infinite}.seg9 i.pulado{background:#30d15844}
 #obs{max-width:1220px;width:96vw;height:92vh;max-height:92vh;padding:0;overflow:hidden}
 #obs[open]{display:flex;flex-direction:column;overflow:auto}
 #obshead{display:flex;align-items:center;gap:12px;padding:14px 18px 10px;border-bottom:1px solid var(--line)}
 #obshead h2{margin:0;white-space:nowrap}
 #obstask{margin-left:auto;min-width:0;max-width:46%;background:#1c1c1e;border:1px solid var(--line2);border-radius:var(--r-sm);padding:5px 8px}
-#obsalerts{display:flex;flex-direction:column;gap:6px;padding:0 18px}#obsalerts .banner{margin:8px 0 0;padding:7px 12px;align-items:flex-start;font-size:12px}#obsalerts summary{cursor:pointer;color:var(--mut)}#obsalerts .why{color:var(--mut);font:11px/1.5 var(--mono)}
 #obsstats{display:flex;gap:6px;flex-wrap:wrap;padding:10px 18px 0}
-#obsgraph{overflow-x:auto;padding:4px 12px;flex-shrink:0}#obshead,#obsalerts,#obsstats,#obsbar{flex-shrink:0}#obsgraph svg{width:100%;min-width:900px;height:auto;display:block}
+#obsgraph{overflow-x:auto;padding:4px 12px;flex-shrink:0}#obshead,#obsstats,#obsbar{flex-shrink:0}#obsgraph svg{width:100%;min-width:900px;height:auto;display:block}
 #obsgraph .onode{cursor:pointer;outline:none}
 #obsgraph .onode rect,#obsgraph .eng rect{fill:var(--surface2);stroke:var(--line2);stroke-width:1.2}
 #obsgraph .onode:hover rect,#obsgraph .onode:focus-visible rect{stroke:var(--acc);stroke-width:2}
@@ -355,10 +357,11 @@ dialog h2{margin:0 0 8px;font-size:18px;display:flex;align-items:center;gap:10px
 #obsnode[hidden]{display:none}#obsseg button{white-space:nowrap}
 #obsbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 18px;border-top:1px solid var(--line)}
 #obslog{flex:1;min-height:170px;overflow:auto;padding:4px 18px 14px;font:12px/1.55 var(--mono)}
-.olog{display:grid;grid-template-columns:66px 56px 118px minmax(0,1fr);gap:10px;padding:3px 0;border-bottom:1px solid #ffffff08;align-items:baseline}
-.olog .h,.olog .w{color:var(--faint)}.olog .lv{font-weight:700;color:var(--faint)}
-.olog.erro .lv{color:var(--err)}.olog.aviso .lv{color:var(--warn)}.olog.ok .lv{color:var(--ok)}
+#obsresumo{flex-shrink:0;padding:0 18px 8px;font-size:13px;line-height:1.5}#obsresumo:empty{display:none}#obsresumo b{font-weight:500;display:block}#obsresumo div{color:var(--mut)}
+.olog{display:grid;grid-template-columns:66px 132px minmax(0,1fr);gap:10px;padding:3px 0;border-bottom:1px solid #ffffff08;align-items:baseline}
+.olog .h,.olog .w{color:var(--faint)}
+.olog.erro .tx,.olog.erro summary{color:var(--err)}.olog.aviso .tx,.olog.aviso summary{color:var(--warn)}.olog.ok .tx,.olog.ok summary{color:var(--ok)}.olog summary small,.olog .tx small{color:var(--mut)}
 .olog .tx{word-break:break-word}.olog .tx small{color:var(--warn);font-weight:700}
 .olog details summary{cursor:pointer;color:var(--mut)}.olog pre{white-space:pre-wrap;word-break:break-word;margin:4px 0;color:var(--mut)}
-@media (max-width:700px){#obs[open]{overflow:auto}#obslog{flex:none;overflow:visible}.olog{grid-template-columns:62px 48px minmax(0,1fr)}.olog .w{display:none}
-  #obshead{flex-wrap:wrap}#obstask{order:3;flex-basis:100%;max-width:100%}#obsclose{margin-left:auto}#obsseg{max-width:100%;overflow-x:auto}#obsalerts,#obsstats,#obsgraph,#obsbar,#obshead{flex-shrink:0}}
+@media (max-width:700px){#obs[open]{overflow:auto}#obslog{flex:none;overflow:visible}.olog{grid-template-columns:62px minmax(0,1fr)}.olog .w{display:none}
+  #obshead{flex-wrap:wrap}#obstask{order:3;flex-basis:100%;max-width:100%}#obsclose{margin-left:auto}#obsseg{max-width:100%;overflow-x:auto}#obsstats,#obsgraph,#obsbar,#obshead{flex-shrink:0}}

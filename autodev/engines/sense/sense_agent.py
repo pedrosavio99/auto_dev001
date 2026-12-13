@@ -4,6 +4,7 @@
   - cota (429/402, ou 400/403 que fala de cota): o POOL daquela chave entra em espera e a chamada troca na hora para outra chave/pool
     (o pool "lite" segue livre quando o "geral" acaba, e vice-versa); todas em espera -> resultado de cota (a política passa ao próximo motor);
   - 401: chave marcada inválida; modelo inexistente na conta: sai da rotação por 1 h;
+  - modelo fora do ar no servidor (503 repetido): TODAS as chaves passam ao outro modelo por 5 min, depois o preferido volta a ser tentado;
   - o modelo é de raciocínio: parte do limite de saída vira pensamento, por isso `OUT_CAP` é alto; resposta cortada sem texto é tratada no laço."""
 from __future__ import annotations
 
@@ -25,6 +26,7 @@ def _chat(messages: List[Dict[str, Any]], models: List[str], deadline: float, em
           ) -> Tuple[Optional[Dict[str, Any]], Optional[str], Optional["base.AgentResult"]]:
     tried: set = set()
     net_fail = 0
+    server_fail: Dict[str, int] = {}
     t0 = time.time()
     est = groqbrain.estimate_tokens(len(json.dumps(messages, ensure_ascii=False)))
     while True:
@@ -66,6 +68,14 @@ def _chat(messages: List[Dict[str, Any]], models: List[str], deadline: float, em
             continue
         if st == 400 and re.search(r"tool|function|argument", body, re.I):
             return None, groqkeys.error_text(body, st), None
+        if st >= 500:
+            server_fail[model] = server_fail.get(model, 0) + 1
+            spare = [m for m in models if m != model and m not in sensekeys.down_models()]
+            if server_fail[model] >= 2 and spare:           # o modelo está fora no servidor: trocar de chave não adianta, trocar de modelo sim
+                sensekeys.mark_down(model, groqkeys.error_text(body, st))
+                net_fail = 0
+                emit({"tipo": "cota", "resumo": f"SenseNova: {model} fora do ar ({st}) — usando {spare[0]} por {sensekeys.OUTAGE_S // 60} min e depois tento de novo"})
+                continue
         if st == 0 or st >= 500 or st == 403:
             net_fail += 1
             if net_fail >= 3:

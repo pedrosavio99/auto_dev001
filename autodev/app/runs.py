@@ -29,22 +29,8 @@ class RunControl:
             self.procs.pop(p.name, None)
             info["pid"] = None
         running = common._alive(info.get("pid")) and (pr is None or pr.poll() is None)
-        if not running and info.get("pid") and info["pid"] not in self.notified and info.get("started") and time.time() - info["started"] > 5:
-            self.notified.add(info["pid"])
-            self._notify(p, info)
         return {"running": running, "pid": info.get("pid") if running else None, "since": info.get("started"),
                 "cmd": info.get("cmd"), "lastExit": info.get("exit")}
-
-    def _notify(self, p: Project, info: Dict[str, Any]) -> None:
-        """Avisa no desktop quando o trabalho termina (você não precisa ficar olhando a tela)."""
-        try:
-            c = Store(p.state_dir, p.name).counts()
-            bad = c.get("failed", 0)
-            msg = f"{c.get('done', 0)} concluída(s)" + (f", {bad} falhou(aram) — veja a caixa-preta" if bad else "") + (f", {c.get('pending', 0)} na fila" if c.get("pending") else "")
-            subprocess.Popen(["notify-send", "-u", "critical" if bad else "normal", f"AutoDev · {p.name} terminou", msg],
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        except Exception:
-            pass
 
     def start(self, name: str, idea: Optional[str] = None, by_pilot: bool = False) -> Dict[str, Any]:
         p = self.project(name)

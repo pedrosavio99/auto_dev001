@@ -81,10 +81,9 @@ class SnapshotTest(unittest.TestCase):
     def test_espera_por_motor_vira_aviso_e_o_laco_vira_uma_linha_com_contagem(self):
         d = observe.snapshot(self.p.state_dir, running=True)
         self.assertEqual((d["espera"]["voltas"], d["espera"]["motivos"]), (3, ["sensenova: 503"]))
-        self.assertTrue(any("3 voltas" in a for a in d["alertas"]))
         erro = [x for x in d["logs"] if x["texto"] == "sensenova: 503"]
         self.assertEqual((len(erro), erro[0]["vezes"], erro[0]["nivel"], erro[0]["no"]), (1, 3, "erro", "construir"))
-        self.assertTrue(any(x["origem"] == "ferramenta" and x["texto"] == "read_file src/calc.py" and x["detalhe"] == "vazio" for x in d["logs"]))
+        self.assertTrue(any(x["origem"] == "ferramenta" and x["texto"] == "Leu src/calc.py" and x["detalhe"] == "vazio" for x in d["logs"]))
         self.assertTrue(any(x["origem"] == "sistema" and "FALHOU 1/3" in x["texto"] for x in d["logs"]))
 
     def test_a_espera_continua_visivel_enquanto_o_motor_tenta_de_novo(self):
@@ -151,10 +150,10 @@ class EndpointTest(unittest.TestCase):
             self.assertEqual(pg.locator("#obs .onode").count(), 9)
             self.assertIn("Construir", pg.locator('#obs .onode[data-no="construir"]').text_content())
             self.assertIn("agora", pg.locator('#obs .onode[data-no="construir"]').text_content())
-            self.assertIn("3 voltas", pg.inner_text("#obsalerts"))
-            self.assertIn("read_file src/calc.py", pg.inner_text("#obslog"))
+            self.assertIn("3 voltas", pg.inner_text("#obsstats"))
+            self.assertIn("Leu src/calc.py", pg.inner_text("#obslog"))
             pg.click('#obsseg button[data-f="problema"]')
-            self.assertNotIn("read_file src/calc.py", pg.inner_text("#obslog"))
+            self.assertNotIn("Leu src/calc.py", pg.inner_text("#obslog"))
             self.assertIn("sensenova: 503", pg.inner_text("#obslog"))
             pg.click('#obsseg button[data-f="tudo"]'); pg.click('#obs .onode[data-no="teste"]')
             self.assertNotIn("sensenova: 503", pg.inner_text("#obslog"))

@@ -10,7 +10,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from autodev.core.store import Store, tail_jsonl
-from autodev.workflow import flowmap
+from autodev.knowledge import diagnose
+from autodev.workflow import flowmap, obstext
 
 # o caminho de uma tarefa na arquitetura atual, na ordem (a triagem é o desvio de quem falha)
 NODES = [("fila", "Fila e prioridade"), ("worktree", "Worktree isolado"), ("base", "Suíte base"), ("teste", "Teste primeiro"),
@@ -26,6 +27,7 @@ WAITING = "todos os modelos"            # como o motor avisa que a volta inteira
 LIVE_BYTES = 3 * 1024 * 1024            # o registro ao vivo cresce sem limite: só o fim interessa
 MAX_LOGS = 400
 MAX_TASKS = 20
+_CARDS: Dict[str, tuple] = {}           # pasta de estado -> (assinatura dos arquivos, resumo): o orquestrador pergunta a cada 2,5 s
 
 
 def _window(events: List[Dict[str, Any]], tid: str) -> List[Dict[str, Any]]:
@@ -142,8 +144,8 @@ def _system_line(e: Dict[str, Any]) -> Optional[tuple]:
     if k == "agent_turn":
         nid = PHASE_NODE.get(e.get("phase"), "construir")
         who = e.get("model_real") or e.get("model")
-        txt = f"chamada encerrada: {who}, {round(float(e.get('seconds') or 0))}s, {int(e.get('tokens') or 0)} tokens"
-        return nid, "info" if e.get("ok") else "erro", txt if e.get("ok") else f"{txt}: {e.get('error', '')}"
+        txt = obstext.call(str(who), float(e.get("seconds") or 0), int(e.get("tokens") or 0))
+        return nid, "info" if e.get("ok") else "erro", txt if e.get("ok") else f"{txt} Falhou: {obstext.human(str(e.get('error', '')))}"
     if k == "portao":
         ok = e.get("ok")
         return "portao", "ok" if ok else "aviso", "portão aprovou" if ok else f"portão devolveu: {e.get('motivo', '')}"
@@ -173,12 +175,15 @@ def _logs(window: List[Dict[str, Any]], live: List[Dict[str, Any]]) -> List[Dict
     repeated: Dict[tuple, Dict[str, Any]] = {}
 
     def add(t: float, origem: str, nivel: str, no: str, texto: str, detalhe: str = "", modelo: str = "") -> None:
-        item = {"t": t, "origem": origem, "nivel": nivel, "no": no, "texto": _short_path(texto)[:400], "detalhe": str(detalhe)[:900],
-                "modelo": modelo, "vezes": 1}
-        if nivel in ("erro", "aviso") and origem == "motor":            # o mesmo aviso em laço vira UMA linha com a contagem
-            key = (no, item["texto"])
+        raw = _short_path(texto)[:400]
+        shown = obstext.human(raw)
+        item = {"t": t, "desde": t, "origem": origem, "nivel": nivel, "no": no, "etapa": LABEL.get(no, no), "texto": shown,
+                "bruto": raw if shown != raw else "", "detalhe": str(detalhe)[:900], "modelo": modelo, "vezes": 1}
+        if origem == "motor" or raw.startswith("agente iniciado"):      # o mesmo aviso ou chamada em laço vira UMA linha com a contagem
+            key = (no, shown)
             if key in repeated:
-                repeated[key].update(t=t, vezes=repeated[key]["vezes"] + 1)
+                old = repeated[key]
+                old.update(t=t, bruto=item["bruto"], vezes=old["vezes"] + 1)
                 return
             repeated[key] = item
         out.append(item)
@@ -192,7 +197,7 @@ def _logs(window: List[Dict[str, Any]], live: List[Dict[str, Any]]) -> List[Dict
         text, model = str(j.get("resumo", "")), str(j.get("modelo") or "")
         if tipo == "ferramenta":
             if j.get("estado") == "feito":
-                add(t, "ferramenta", "info", no, f"{j.get('ferramenta', '?')} {text}", j.get("saida", ""), model)
+                add(t, "ferramenta", "info", no, obstext.tool(str(j.get("ferramenta", "?")), _short_path(text)), j.get("saida", ""), model)
         elif tipo == "erro":
             add(t, "motor", "erro", no, text, "", model)
         elif tipo == "cota":
@@ -215,8 +220,8 @@ def _waiting(live: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
             break
         if tipo == "cota" and text.startswith(WAITING):
             rounds += 1; since = j.get("t") or since; msg = msg or text
-        elif tipo == "erro" and text not in why and len(why) < 4:
-            why.append(text[:220])
+        elif tipo == "erro" and obstext.human(text[:400]) not in why and len(why) < 4:
+            why.append(obstext.human(text[:400])[:220])
     return {"msg": msg[:300], "voltas": rounds, "desde": since, "motivos": why} if rounds else None
 
 
@@ -244,8 +249,8 @@ def snapshot(state_dir: Path, task: str = "", running: bool = False) -> Dict[str
     tid = task or active.get("task") or (recent[0]["id"] if recent else "")
     base = {"tarefas": recent, "rodando": running, "now": time.time()}
     if not tid or (tid not in tasks and not any(r["id"] == tid for r in recent)):
-        return {**base, "tarefa": None, "agora": None, "nos": [], "arestas": [], "motores": [], "espera": None, "logs": [],
-                "totais": {"turnos": 0, "tokens": 0, "segundos": 0, "execucoes": 0}, "alertas": []}
+        return {**base, "tarefa": None, "agora": None, "nos": [], "arestas": [], "motores": [], "espera": None, "logs": [], "resumo": [],
+                "totais": {"turnos": 0, "tokens": 0, "segundos": 0, "execucoes": 0}}
     mine = active.get("task") == tid
     window = _window(events, tid)
     start = next((e.get("t") or 0 for e in window if e.get("kind") == "task_start"), 0)
@@ -269,18 +274,43 @@ def snapshot(state_dir: Path, task: str = "", running: bool = False) -> Dict[str
     total = {"turnos": sum(n["turnos"] for n in nodes.values()), "tokens": sum(n["tokens"] for n in nodes.values()),
              "segundos": sum(n["segundos"] for n in nodes.values()),
              "execucoes": sum(1 for e in events if e.get("kind") == "task_start" and e.get("task") == tid)}
-    alerts = []
-    if waiting:
-        alerts.append(f"Esperando motor: {waiting['voltas']} voltas sem nenhum responder. {waiting['msg']}")
-    if t.get("status") == "failed" and t.get("error"):
-        alerts.append("A tarefa falhou: " + str(t["error"]).splitlines()[0][:220])
-    if total["execucoes"] > 2:
-        alerts.append(f"Esta tarefa já começou {total['execucoes']} vezes.")
-    return {**base,
+    out = {**base,
             "tarefa": {"id": tid, "title": str(t.get("title", ""))[:160], "status": t.get("status", ""), "attempts": t.get("attempts", 0),
                        "req": t.get("req") or ""},
             "agora": {"no": current, "fase": active.get("phase", ""), "modelo": active.get("model_live") or active.get("model") or "",
                       "tentativa": active.get("attempt", 0), "tokens": active.get("tok_task", 0)} if mine else None,
             "nos": [nodes[n] for n, _ in NODES], "arestas": edges,
             "motores": _engines(window, (active.get("model_live") or "") if mine else ""),
-            "espera": waiting, "logs": _logs(window, live), "totais": total, "alertas": alerts}
+            "espera": waiting, "logs": _logs(window, live), "totais": total}
+    out["resumo"] = obstext.summary(out)
+    return out
+
+
+def _signature(state_dir: Path, running: bool) -> tuple:
+    sig: List[Any] = [running]
+    for name in ("events.jsonl", "live.jsonl", "status.json", "tasks.json"):
+        try:
+            st = (state_dir / name).stat()
+            sig.append((st.st_mtime_ns, st.st_size))
+        except OSError:
+            sig.append(None)
+    return tuple(sig)
+
+
+def card(state_dir: Path, running: bool) -> Dict[str, Any]:
+    """O resumo que mora no card do Orquestrador: o caminho da tarefa, onde está, a espera por motor e, parado, por que parou."""
+    state_dir = Path(state_dir)
+    sig = _signature(state_dir, running)
+    hit = _CARDS.get(str(state_dir))
+    if hit and hit[0] == sig:
+        return hit[1]
+    d = snapshot(state_dir, running=running)
+    wait, task = d["espera"] or {}, d["tarefa"] or {}
+    out = {"tarefa": task.get("id", ""), "titulo": task.get("title", "")[:90], "agora": (d["agora"] or {}).get("no", ""),
+           "nos": [{k: n[k] for k in ("id", "rotulo", "estado", "falhas")} for n in d["nos"]],
+           "espera": wait.get("voltas", 0), "motivos": wait.get("motivos", [])[:3], "fim": ""}
+    events = [] if running else tail_jsonl(state_dir / "events.jsonl", 200_000)
+    if events:
+        out["fim"] = diagnose.stop_reason(events, False)["texto"]
+    _CARDS[str(state_dir)] = (sig, out)
+    return out

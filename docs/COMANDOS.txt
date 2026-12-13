@@ -1,5 +1,7 @@
 MAPA DO CÓDIGO: `autodev map` imprime cada pasta e módulo numa linha (das docstrings); `autodev map --write` atualiza o bloco do ARCHITECTURE.md.
   A arquitetura (camadas, caminho de uma tarefa, onde mexer) está em ARCHITECTURE.md; autodev/tests/test_architecture.py faz a regra valer.
+POR DENTRO: `autodev observe [projeto] [tarefa]` mostra em texto onde a tarefa está, por que espera e os últimos logs (o mesmo do modal e do botão Copiar resumo).
+
 FLUXO DE TOKENS: `autodev flow [--days 7] [--json]` (ou a tela "Fluxo de tokens" do app) mostra, em cada projeto, quanto cada etapa gastou, quanto virou entrega,
   quanto foi desperdício e por quê. Use antes e depois de mexer no harness para medir se ficou mais barato por entrega.
 
@@ -57,7 +59,7 @@ PASTA QUE JÁ EXISTE (o seu teste final) — o que o AutoDev faz sozinho ao rece
   4. 📸 Ao final, para produtos web: roda o produto de verdade, tira capturas de tela num Firefox real e o avaliador
      ABRE as imagens (tela em branco/erro/layout quebrado reprova). Não basta teste verde.
   5. 👁 VIGIA: se o agente repete o mesmo comando com a mesma saída 5 vezes, é interrompido e tenta de novo.
-  6. Terminou/falhou → aviso no desktop (notify-send) + cartão de resumo no app; falhou de vez → caixa-preta + cartão
+  6. Terminou/falhou → resumo no card do app (sem notificação no desktop); falhou de vez → caixa-preta + cartão
      "Preciso de você" com campo para sua orientação e botão "Tentar de novo".
   Botões do app: ▶ Rodar produto (sobe o servidor numa porta livre e abre no navegador) · 📂 abrir pasta · ⇕ recolher cartões.
   Limite do app: 250 turnos de agente e 6 h por execução; "Continuar" retoma de onde parou.

@@ -22,7 +22,7 @@ from autodev.workflow.runner import Runner
 ICON = {"pending": "·", "running": "▶", "done": "✓", "failed": "✗", "dropped": "⊘"}
 COLOR = {"pending": "\033[33m", "running": "\033[34m", "done": "\033[32m", "failed": "\033[31m", "dropped": "\033[90m"}
 R = "\033[0m"
-KNOWN = {"app", "play", "map", "flow", "shims", "ui", "release", "memory", "bundle", "feedback", "report", "check", "init", "plan", "run", "do", "study", "status", "dashboard", "tasks", "verify", "retry", "drop", "use", "-h", "--help"}
+KNOWN = {"app", "play", "map", "flow", "observe", "shims", "ui", "release", "memory", "bundle", "feedback", "report", "check", "init", "plan", "run", "do", "study", "status", "dashboard", "tasks", "verify", "retry", "drop", "use", "-h", "--help"}
 
 
 def render_status(p: Project, store: Store, events: int = 8) -> str:
@@ -164,6 +164,24 @@ def cmd_flow(a):
         print(json.dumps(o, ensure_ascii=False, indent=1))
     else:
         flowmap.print_overview(o)
+    return 0
+
+
+def cmd_observe(a):
+    """Por dentro de um projeto em texto: onde a tarefa está, por que espera e os últimos logs (o mesmo do modal do Orquestrador)."""
+    from autodev.app.common import _alive
+    from autodev.core.project import known_projects
+    from autodev.paths import REPO_ROOT
+    from autodev.workflow import observe, obstext
+    known = known_projects(REPO_ROOT)
+    if a.project and a.project not in known:
+        print(f"✗ projeto '{a.project}' não encontrado: {', '.join(sorted(known))}"); return 1
+    p = Project(known[a.project]) if a.project else Project.find(Path(a.chdir) if a.chdir else None)
+    try:
+        pid = json.loads((p.state_dir / "app_run.json").read_text()).get("pid")
+    except (OSError, ValueError, AttributeError):
+        pid = None
+    print(obstext.report(p.name, observe.snapshot(p.state_dir, a.task, bool(_alive(pid)))))
     return 0
 
 
@@ -337,6 +355,7 @@ def main(argv=None):
     s = sub.add_parser("report", help="relatório de diagnóstico (eventos + transcrições) para o mantenedor"); s.add_argument("--print", action="store_true")
     s = sub.add_parser("shims", help="ponteiros transitórios dos caminhos antigos (--write / --remove)"); s.add_argument("--write", action="store_true"); s.add_argument("--remove", action="store_true")
     s = sub.add_parser("flow", help="mapa do fluxo de tokens de todos os projetos (etapas, entrega x desperdício, causas)"); s.add_argument("--days", type=float, default=0, help="só os últimos N dias (padrão: tudo)"); s.add_argument("--json", action="store_true")
+    s = sub.add_parser("observe", help="por dentro de um projeto: etapa da tarefa, espera por motor e logs em português"); s.add_argument("project", nargs="?", default=""); s.add_argument("task", nargs="?", default="")
     s = sub.add_parser("map", help="mapa do código (cada pasta e módulo numa linha, das docstrings)"); s.add_argument("--write", action="store_true", help="atualiza o bloco do ARCHITECTURE.md")
     s = sub.add_parser("ui", help="mede a interface do produto rodando (celular/tablet/desktop)"); s.add_argument("--apply", action="store_true", help="instala antes a base autodev-ui.css/js"); s.add_argument("--only", default="", help="tipos de achado separados por vírgula"); s.add_argument("--page", default=None, help="mede só esta página (ex.: /)"); s.add_argument("--json", action="store_true"); s.add_argument("--tasks", action="store_true", help="cria as tarefas de conserto (use com o laço parado)")
     s = sub.add_parser("check", help="confere as regras imutáveis"); s.add_argument("--fix", action="store_true"); s.add_argument("--apply", action="store_true", help="instala por código o painel de erros visíveis (idempotente) nas páginas que não o têm")
@@ -378,6 +397,8 @@ def main(argv=None):
             return cmd_map(a)
         if a.cmd == "flow":
             return cmd_flow(a)
+        if a.cmd == "observe":
+            return cmd_observe(a)
         if a.cmd == "shims":
             return cmd_shims(a)
         p = proj = Project.find(Path(a.chdir) if a.chdir else None)

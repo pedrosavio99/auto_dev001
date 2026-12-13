@@ -48,9 +48,11 @@ def summary(now: Optional[float] = None) -> Dict[str, Any]:
         h5 = sum(p["h5"] for k in s["keys"] for p in k["pools"].values())
         livres = sum(1 for k in s["keys"] if k["status"] == "ok")
         limites = [p["limite_5h"] for k in s["keys"] for p in k["pools"].values() if p["limite_5h"]]
-        rows.append(_row("sense", "SenseNova", "ok" if livres else "sem", f"{livres} de {len(s['keys'])} chaves livres",
+        fora = " e ".join(m.replace("sensenova-6.8-", "") for m in s["fora"])
+        rows.append(_row("sense", "SenseNova", "sem" if not livres else "aviso" if fora else "ok", f"{livres} de {len(s['keys'])} chaves livres",
                          f"{_tok(h5)} em 5 h" + (" · a API ainda não recusou nada (limite real desconhecido)" if not limites else f" · limite observado ~{_tok(min(limites))}"), None,
-                         rotulo="Pronto" if livres else "Sem cota", resumo=f"{livres}/{len(s['keys'])} chaves · {_tok(h5)} em 5 h"))
+                         rotulo="Sem cota" if not livres else "Só o lite" if fora == "flash" else "Pronto",
+                         resumo=f"{fora} fora do ar · {livres}/{len(s['keys'])} chaves" if fora else f"{livres}/{len(s['keys'])} chaves · {_tok(h5)} em 5 h"))
     o = orkeys.view(now)
     if o["keys"]:
         livres = sum(1 for k in o["keys"] if k["status"] == "ok")

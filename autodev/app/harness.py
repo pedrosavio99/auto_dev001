@@ -30,7 +30,6 @@ class Harness(RunControl, Views, Products, EnginesApi, Intake):
         self.last_box = 0.0
         self.rate: Dict[str, List[float]] = {}
         self.products: Dict[str, Tuple[subprocess.Popen, int]] = {}
-        self.notified: set = set()
         self.orch = Orchestrator(self)
         self.pilot = supervisor.Supervisor(self)
         self.pinger = pings.Pinger(self)

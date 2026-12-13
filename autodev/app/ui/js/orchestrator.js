@@ -10,11 +10,6 @@ async function pollOrch(){
 function renderOrch(){
   const o = O; if (!o) return; const sig = JSON.stringify({...o, now: 0, projects: o.projects.map(p => ({...p, since: 0}))}); if (sig === renderOrch.sig) { tickOrch(); return; } renderOrch.sig = sig;
   $("omax").textContent = o.max_parallel; const sw = $("oauto"); sw.classList.toggle("on", o.auto); sw.setAttribute("aria-checked", String(o.auto)); $("ostopall").disabled = !o.running;
-  const bn = $("obanners"); bn.textContent = "";
-  const banner = (cls, icon, text) => { const d = el("div", "banner" + (cls ? " " + cls : "")); d.append(ic(icon), el("span", "", text)); bn.appendChild(d); };
-  if (o.quota.length) banner("", "hourglass", "Cota do modelo esgotada em " + o.quota.join(", ") + ". O AutoDev troca de modelo ou espera renovar; a fila só avança quando voltar.");
-  if (!o.auto && o.queue.length) banner("info", "pause", "Início automático desligado: a fila (" + o.queue.join(", ") + ") espera você ligar de novo.");
-  if (o.erro) banner("", "alert", "Último problema ao abrir vaga: " + o.erro);
   const k = $("okpis"); k.textContent = ""; const kp = (v, l, cls) => { const d = el("div", "kpi " + (cls || "")); d.append(el("b", "", String(v)), el("span", "", l)); return d; };
   k.append(kp(o.running + "/" + o.max_parallel, "projetos trabalhando", o.running ? "warn" : ""), kp(o.slots, "vagas livres", o.slots ? "ok" : ""), kp(o.queue.length, "na fila de espera", o.queue.length ? "warn" : ""), kp(o.projects.filter(p => p.failed).length, "com pendências", o.projects.some(p => p.failed) ? "err" : ""));
   const g = $("ogrid"); g.textContent = "";
@@ -30,19 +25,21 @@ function projCard(p, o){
   const hd = el("div", "hd"), nm = el("div", "nm"); nm.append(document.createTextNode(p.name), el("small", "", pretty(p.dir)));
   const pill = el("span", "pill" + (p.running ? (a.cota ? " cota" : " on") : p.queued ? " info" : p.failed ? " bad" : (tot && !c.pending && !c.failed) ? " ok" : ""));
   pill.textContent = p.running ? (a.cota ? "aguardando cota" : "trabalhando") : p.queued ? "fila #" + p.queued : p.failed ? "pendências" : (tot && !c.pending) ? "concluído" : "parado"; hd.append(nm, pill); d.appendChild(hd);
-  const act = el("div", "act"); if (p.running) { act.appendChild(ic("loader", "spin")); const w = el("div"); w.append(el("b", "", (a.task || "iniciando") + (a.title ? " — " + a.title : "")), el("div", "mut", (FASE[a.phase] || a.phase || "") + (a.model_live || a.model ? " · " + (a.model_live || a.model) : "")), p.since ? sinceLine(p.since, o.now) : el("span")); if (a.cota) w.appendChild(el("div", "waitmsg", a.cota.msg)); act.appendChild(w); }
-  else { act.appendChild(ic(p.queued ? "hourglass" : "clock")); act.appendChild(el("span", "", p.queued ? "Esperando uma vaga (" + o.running + "/" + o.max_parallel + " em uso)." : p.erro ? p.erro : (c.pending ? c.pending + " tarefa(s) esperando para rodar." : "Nada na fila de trabalho."))); }
+  const act = el("div", "act"); if (p.running) { act.appendChild(ic("loader", "spin")); const w = el("div"); w.append(el("b", "", (a.task || "iniciando") + (a.title ? " — " + a.title : "")), el("div", "mut", (FASE[a.phase] || a.phase || "") + (a.model_live || a.model ? " · " + (a.model_live || a.model) : "")), p.since ? sinceLine(p.since, o.now) : el("span")); act.appendChild(w); }
+  else { act.appendChild(ic(p.queued ? "hourglass" : "clock")); act.appendChild(el("span", "", queueText(p, o, c))); }
   d.appendChild(act);
+  if (p.trilha && p.trilha.tarefa) d.appendChild(trailBox(p));
   if (tot) { const m = el("div", "mini"), i = document.createElement("i"); i.style.width = Math.round(100 * (c.done || 0) / tot) + "%"; m.appendChild(i); d.appendChild(m); }
   const st = el("div", "stats"); st.append(chipm("check", (c.done || 0) + " ok"));
   if (c.pending) st.append(chipm("clock", c.pending + " na fila")); if (c.failed) st.append(chipm("alert", c.failed + " falhou", "warn")); if (p.coverage) st.append(chipm("target", "req " + p.coverage.atendidos + "/" + p.coverage.total)); d.appendChild(st);
+  if ((o.erro || "").startsWith(p.name + ": ")) { const n = el("div", "note"); n.append(ic("warn", "sm"), document.createTextNode("Não consegui iniciar: " + o.erro.slice(p.name.length + 2))); d.appendChild(n); }
   if (p.blockedBy) { const n = el("div", "note"); n.append(ic("warn", "sm"), document.createTextNode("Mesmo repositório que '" + p.blockedBy + "', que roda com versão antiga: espera ele terminar.")); d.appendChild(n); }
   const bs = el("div", "btns");
   if (p.running) bs.append(btn("Reiniciar", "retry", "sm", () => restartRun(p.name)));
   if (p.running) bs.append(btn("Parar", "stop", "danger sm", async () => { await api("/api/stop", {p: p.name}); toast("Parada pedida em " + p.name, "info", "stop"); await pollOrch(); }));
   else if (p.queued) bs.append(btn("Sair da fila", "x", "sm", async () => { await api("/api/orch/dequeue", {p: p.name}); await pollOrch(); }));
-  else bs.append(btn(o.slots > 0 ? "Iniciar agora" : "Entrar na fila", o.slots > 0 ? "play" : "hourglass", "primary sm", async () => {
-    const r = await api("/api/orch/enqueue", {p: p.name}); if (r.ok === false) return toast(r.erro);
+  if (!p.running && (o.slots > 0 || !p.queued)) bs.append(btn(o.slots > 0 ? "Iniciar agora" : "Entrar na fila", o.slots > 0 ? "play" : "hourglass", "primary sm", async () => {
+    const r = await api(o.slots > 0 ? "/api/orch/start" : "/api/orch/enqueue", {p: p.name}); if (r.ok === false) return toast(r.erro);
     const me = (r.projects || []).find(x => x.name === p.name);
     if (me && !me.running && !me.queued) toast("Nada para fazer em " + p.name + ": abra o projeto e escreva uma ideia.", "info"); else toast(me && me.running ? p.name + " iniciado" : p.name + " entrou na fila", true, me && me.running ? "play" : "hourglass");
     O = r; renderOrch.sig = ""; renderOrch();
@@ -50,6 +47,21 @@ function projCard(p, o){
   bs.append(btn("Por dentro", "activity", "sm", () => openObserve(p.name)));
   bs.append(btn("Abrir", "ext", "sm", () => { selectFolder(p.name); setView("proj"); }));
   d.appendChild(bs); return d;
+}
+function queueText(p, o, c){
+  if (p.queued && !o.auto) return "Na fila, mas o início automático está desligado: só começa se você clicar em Iniciar agora.";
+  if (p.queued) return "Esperando uma vaga (" + o.running + "/" + o.max_parallel + " em uso).";
+  return p.erro ? p.erro : (c.pending ? c.pending + " tarefa(s) esperando para rodar." : "Nada na fila de trabalho.");
+}
+function trailBox(p){
+  const t = p.trilha, box = el("div", "trail"), bar = el("div", "seg9");
+  t.nos.forEach(n => { const s = el("i", n.estado); s.title = n.rotulo + ": " + n.estado + (n.falhas ? " (" + n.falhas + " falha(s))" : ""); bar.appendChild(s); });
+  const at = t.nos.find(n => n.id === t.agora) || t.nos.filter(n => n.estado === "falhou").pop() || t.nos.filter(n => n.estado === "feito").pop();
+  const word = !at ? "" : at.id === t.agora ? "agora" : at.estado;
+  box.append(bar, el("div", "where", (p.running ? "" : "Última: " + t.tarefa + " · ") + (at ? at.rotulo + " · " + word + (at.falhas ? " · " + at.falhas + " falha(s)" : "") : "")));
+  if (t.espera) box.appendChild(el("div", "waitmsg", "Sem motor há " + t.espera + " voltas" + (t.motivos.length ? ": " + t.motivos[0] : "")));
+  if (!p.running && t.fim) box.appendChild(el("div", "where", t.fim));
+  return box;
 }
 function sinceLine(since, at){ const d = el("div", "mut since", "há " + secs(at - since)); d.dataset.since = since; return d; }
 function tickOrch(){ document.querySelectorAll("#ogrid .since").forEach(d => { d.textContent = "há " + secs(O.now - Number(d.dataset.since)); }); }   // o relógio anda sem reconstruir os cartões
