@@ -96,6 +96,8 @@ def summary(d: Dict[str, Any]) -> List[str]:
     elif where:
         attempt = f", tentativa {now['tentativa']}" if now.get("tentativa") else ""
         first = f"Trabalhando agora em {where}{attempt}" + (f", com {model(now['modelo'])}." if now.get("modelo") else ".")
+    elif d.get("fazendo"):
+        first = f"Agora: {d['fazendo']}, fora desta tarefa."
     else:
         failed = [n["rotulo"] for n in d["nos"] if n["estado"] == "falhou"]
         done = [n["rotulo"] for n in d["nos"] if n["estado"] == "feito"]

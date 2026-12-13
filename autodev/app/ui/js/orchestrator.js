@@ -58,6 +58,7 @@ function trailBox(p){
   t.nos.forEach(n => { const s = el("i", n.estado); s.title = n.rotulo + ": " + n.estado + (n.falhas ? " (" + n.falhas + " falha(s))" : ""); bar.appendChild(s); });
   const at = t.nos.find(n => n.id === t.agora) || t.nos.filter(n => n.estado === "falhou").pop() || t.nos.filter(n => n.estado === "feito").pop();
   const word = !at ? "" : at.id === t.agora ? "agora" : at.estado;
+  if (t.fazendo) box.appendChild(el("div", "where", "Agora: " + t.fazendo + ". Caminho da última tarefa (" + t.tarefa + "):"));
   box.append(bar, el("div", "where", (p.running ? "" : "Última: " + t.tarefa + " · ") + (at ? at.rotulo + " · " + word + (at.falhas ? " · " + at.falhas + " falha(s)" : "") : "")));
   if (t.espera) box.appendChild(el("div", "waitmsg", "Sem motor há " + t.espera + " voltas" + (t.motivos.length ? ": " + t.motivos[0] : "")));
   if (!p.running && t.fim) box.appendChild(el("div", "where", t.fim));

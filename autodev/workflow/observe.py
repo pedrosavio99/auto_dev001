@@ -23,6 +23,8 @@ PATH = [n for n, _ in NODES if n != "triagem"]
 PHASE_NODE = {"preparando": "worktree", "suíte base": "base", "escrevendo teste": "teste", "tester": "teste", "implementando": "construir",
               "builder": "construir", "repairer": "construir", "consertando a suíte": "construir", "researcher": "construir",
               "verificando": "verificar", "integrando": "integrar", "triagem": "triagem", "triage_turn": "triagem"}
+DOING = {"plan_turn": "planejando ou avaliando", "triage_turn": "fazendo triagem", "tester": "escrevendo um teste", "builder": "escrevendo código",
+         "repairer": "consertando um erro", "researcher": "pesquisando"}
 WAITING = "todos os modelos"            # como o motor avisa que a volta inteira falhou e ele vai esperar
 LIVE_BYTES = 3 * 1024 * 1024            # o registro ao vivo cresce sem limite: só o fim interessa
 MAX_LOGS = 400
@@ -247,11 +249,13 @@ def snapshot(state_dir: Path, task: str = "", running: bool = False) -> Dict[str
     active = dict(status.get("active") or {}) if running else {}
     recent = _recent(events, tasks)
     tid = task or active.get("task") or (recent[0]["id"] if recent else "")
-    base = {"tarefas": recent, "rodando": running, "now": time.time()}
+    mine = bool(tid) and active.get("task") == tid
+    phase = str(active.get("phase") or "")
+    busy = DOING.get(phase, phase) or "entre uma tarefa e outra"        # rodando sem etapa desta tarefa: nunca é "parada"
+    base = {"tarefas": recent, "rodando": running, "now": time.time(), "fazendo": busy if running and not (mine and PHASE_NODE.get(phase)) else ""}
     if not tid or (tid not in tasks and not any(r["id"] == tid for r in recent)):
         return {**base, "tarefa": None, "agora": None, "nos": [], "arestas": [], "motores": [], "espera": None, "logs": [], "resumo": [],
                 "totais": {"turnos": 0, "tokens": 0, "segundos": 0, "execucoes": 0}}
-    mine = active.get("task") == tid
     window = _window(events, tid)
     start = next((e.get("t") or 0 for e in window if e.get("kind") == "task_start"), 0)
     live = [j for j in tail_jsonl(store.live_file, LIVE_BYTES) if j.get("task") == tid and (j.get("t") or 0) >= start - 1]
@@ -307,7 +311,7 @@ def card(state_dir: Path, running: bool) -> Dict[str, Any]:
     d = snapshot(state_dir, running=running)
     wait, task = d["espera"] or {}, d["tarefa"] or {}
     out = {"tarefa": task.get("id", ""), "titulo": task.get("title", "")[:90], "agora": (d["agora"] or {}).get("no", ""),
-           "nos": [{k: n[k] for k in ("id", "rotulo", "estado", "falhas")} for n in d["nos"]],
+           "nos": [{k: n[k] for k in ("id", "rotulo", "estado", "falhas")} for n in d["nos"]], "fazendo": d["fazendo"],
            "espera": wait.get("voltas", 0), "motivos": wait.get("motivos", [])[:3], "fim": ""}
     events = [] if running else tail_jsonl(state_dir / "events.jsonl", 200_000)
     if events:

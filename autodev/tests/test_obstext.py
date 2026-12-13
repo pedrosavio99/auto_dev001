@@ -56,6 +56,13 @@ class ResumoTest(unittest.TestCase):
         self.assertIn("sensenova: 503", r[0])
         self.assertEqual(r[1], "Até aqui: 1 reprovação na verificação e 1 no portão; 6 mil tokens em 1 execução.")
 
+    def test_trabalhando_fora_da_tarefa_nunca_aparece_como_parada(self):
+        self.s.set_active(phase="plan_turn", model="gemini-flash")
+        d = observe.snapshot(self.p.state_dir, running=True)
+        self.assertEqual((d["fazendo"], d["resumo"][0]), ("planejando ou avaliando", "Agora: planejando ou avaliando, fora desta tarefa."))
+        self.assertEqual(observe.card(self.p.state_dir, True)["fazendo"], "planejando ou avaliando")
+        self.assertEqual(observe.snapshot(self.p.state_dir, running=False)["fazendo"], "")
+
     def test_repeticao_vira_uma_linha_com_a_hora_em_que_comecou(self):
         logs = observe.snapshot(self.p.state_dir, running=True)["logs"]
         chamou = [x for x in logs if x["texto"] == "Chamou flash"]
