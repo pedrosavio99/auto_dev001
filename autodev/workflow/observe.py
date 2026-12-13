@@ -72,6 +72,8 @@ def _graph(window: List[Dict[str, Any]]) -> Dict[str, Any]:
             mark("fila", True); mark("worktree", True, e.get("title"))
         elif k == "suite_base":
             mark("base", True, e.get("line"))
+        elif k == "tarefa_adiada":
+            mark("base", False, e.get("reason"))
         elif k in ("agent_turn", "triage_turn"):
             nid = "triagem" if k == "triage_turn" else PHASE_NODE.get(e.get("phase"), "construir")
             n = nodes[nid]
@@ -139,6 +141,10 @@ def _system_line(e: Dict[str, Any]) -> Optional[tuple]:
         return "worktree", "info", "tarefa começou num worktree novo"
     if k == "suite_base":
         return "base", "info", f"suíte antes da tarefa: {e.get('line', '')}"
+    if k == "tarefa_adiada":
+        return "base", "aviso", f"voltou para a fila sem ser tentada: os testes já falhavam antes dela ({e.get('reason', '')})"
+    if k == "suite_ja_verde":
+        return "base", "ok", "os testes já passam: nada a consertar"
     if k == "teste_recusado":
         return "teste", "aviso", f"teste recusado: {e.get('motivo', '')}"
     if k == "test_red":

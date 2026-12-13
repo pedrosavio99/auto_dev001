@@ -81,6 +81,11 @@ class Goal:
                 continue                                 # roda de novo as reabertas antes de avaliar
             if self.turns >= self.max_turns or (self.deadline and time.time() > self.deadline):
                 summary["summary"] = "orçamento esgotado; rode `autodev run` para continuar"; break
+            if res.get("suite_vermelha"):                # avaliar ou planejar agora só queimaria modelo: nenhuma tarefa começa
+                why = f"os testes do projeto já falham e o conserto automático não fechou ({res['suite_vermelha']}). Use Tentar de novo no conserto"
+                self.store.event("stalled", motivo=why)
+                self._needs("suite_vermelha", why)
+                summary["summary"] = f"SUÍTE VERMELHA: {why}"; summary["needs"] = "suite_vermelha"; break
             self.store.set_active(phase="avaliando objetivo")
             evidence = self._evidence()
             findings = list(self._findings)

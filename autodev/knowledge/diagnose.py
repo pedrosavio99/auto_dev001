@@ -112,8 +112,9 @@ def problems(tasks: List[Dict[str, Any]], needs: Optional[Dict[str, Any]], sugge
     out: List[Dict[str, Any]] = []
     if needs:
         out.append({"origem": "needs", "id": needs.get("kind", ""), "titulo": {"nao_avaliado": "Avaliação final não aconteceu", "nao_planejado": "Planejamento não aconteceu",
-                    "sem_avanco": "Sem avanço em 2 rodadas"}.get(needs.get("kind"), "Preciso de você"), "explicacao": str(needs.get("reason", ""))[:500],
-                    "acao_auto": "Continuar (tenta só a etapa que falhou).", "precisa_de_voce": needs.get("kind") == "sem_avanco", "detalhe": ""})
+                    "sem_avanco": "Sem avanço em 2 rodadas",
+                    "suite_vermelha": "Os testes do projeto estão vermelhos"}.get(needs.get("kind"), "Preciso de você"), "explicacao": str(needs.get("reason", ""))[:500],
+                    "acao_auto": "Continuar (tenta só a etapa que falhou).", "precisa_de_voce": needs.get("kind") in ("sem_avanco", "suite_vermelha"), "detalhe": ""})
     for t in tasks:
         if t.get("status") == "failed":
             d = diagnose(t)

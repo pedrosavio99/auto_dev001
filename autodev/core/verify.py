@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import re
+import signal
 import subprocess
 import tempfile
 import time
@@ -63,6 +64,26 @@ def env_broken(s: Suite) -> bool:
     return not s.ok and (s.total == 0 or s.failed == 0)
 
 
+TERM_GRACE = 3.0
+
+
+def _end_group(p: subprocess.Popen, grace: float) -> None:
+    """Mata o que sobrou do comando (servidor que o teste deixou ligado segura a porta e derruba as próximas rodadas).
+    `grace` > 0 pede para sair primeiro: quem tem `finally` fecha o que abriu em outra sessão (o produto da medição de UX)."""
+    try:
+        if grace:
+            os.killpg(p.pid, signal.SIGTERM)
+            end = time.time() + grace
+            while time.time() < end:
+                p.poll()                                   # recolhe o shell: zumbi ainda conta como vivo no grupo
+                os.killpg(p.pid, 0)
+                time.sleep(0.05)
+        os.killpg(p.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+    p.wait()
+
+
 def run_cmd(cmd: str, cwd: Path, timeout: int = 300) -> Suite:
     t0 = time.time()
     env = test_env()
@@ -71,11 +92,15 @@ def run_cmd(cmd: str, cwd: Path, timeout: int = 300) -> Suite:
         def read(f) -> str:
             f.seek(0)
             return f.read().decode("utf-8", errors="replace")
+        p = subprocess.Popen(cmd, cwd=str(cwd), shell=True, stdin=subprocess.DEVNULL, stdout=fo, stderr=fe, env=env, start_new_session=True)
+        grace = TERM_GRACE
         try:
-            code = subprocess.run(cmd, cwd=str(cwd), shell=True, stdout=fo, stderr=fe, timeout=timeout, env=env).returncode
-            out = read(fo) + read(fe)
+            code, grace = p.wait(timeout=timeout), 0.0
         except subprocess.TimeoutExpired:
-            out, code = f"TIMEOUT após {timeout}s\n{read(fo)}", 124
+            code = 124
+        finally:
+            _end_group(p, grace)
+        out = f"TIMEOUT após {timeout}s\n{read(fo)}" if code == 124 and grace else read(fo) + read(fe)
     total, passed, failed = parse_counts(out, code)
     ok = code == 0 and failed == 0
     return Suite(ok, code, total, passed, failed, time.time() - t0, out, cmd)

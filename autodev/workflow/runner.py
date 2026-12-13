@@ -24,6 +24,8 @@ from autodev.workflow.research import Research
 
 
 class Runner(GitOps, Builder, Research, Goal):
+    _red = _stuck = ""      # suíte já vermelha antes da tarefa / e sem conserto possível
+
     def __init__(self, project: Project, log=print, max_turns: int = 80, deadline: Optional[float] = None):
         self.p = project
         self.store = Store(project.state_dir, project.name)
@@ -137,7 +139,7 @@ class Runner(GitOps, Builder, Research, Goal):
     def run(self, max_tasks: Optional[int] = None, only: Optional[str] = None) -> Dict[str, Any]:
         lock = self._lock()
         done_now, failed_now = [], []
-        checkpoint, reload = "", False
+        checkpoint, reload, self._stuck = "", False, ""
         try:
             snap = self.p.snapshot_if_dirty()
             if snap:
@@ -181,6 +183,10 @@ class Runner(GitOps, Builder, Research, Goal):
                     self.store.event("task_pick", task=t["id"], pontos=t["_score"], motivos="; ".join(t["_why"])[:300])
                     self.log(f"  ↳ próxima {t['id']}: " + "; ".join(t["_why"][:3]))
                 ok = self.run_task(t["id"])
+                if self._red:                                  # adiada: não foi tentada, não conta como falha
+                    if self._stuck or only:
+                        break
+                    continue
                 (done_now if ok else failed_now).append(t["id"])
         except BudgetExceeded as e:
             self.log(f"⏹  {e}")
@@ -193,7 +199,8 @@ class Runner(GitOps, Builder, Research, Goal):
             self.store.set_active()
             lock.unlink(missing_ok=True)
         return {"done": done_now, "failed": failed_now, "blocked": [t["id"] for t in self.store.blocked()],
-                "turns": self.turns, "checkpoint": checkpoint, "reload": reload}
+                "turns": self.turns, "checkpoint": checkpoint, "reload": reload,
+                "suite_vermelha": self._stuck}
 
     def _revive_failed(self) -> List[str]:
         """SEGUNDA CHANCE AUTOMÁTICA: tarefa que falhou (e esgotou a triagem) é reaberta UMA vez, agora com a memória do que deu errado,
@@ -230,17 +237,23 @@ class Runner(GitOps, Builder, Research, Goal):
                 learning.record(self.store, "guard", task=tid, cls=c)
             self.log(f"  ⚠ guarda preventiva ({', '.join(gc)}): esta classe de erro já se repetiu")
         wt, branch = self._worktree(tid)
+        self._red = ""                      # o construtor preenche se a suíte já estiver vermelha antes da tarefa
         try:
             if t.get("kind") == "research":
                 ok, info = self._research(t, wt)
             elif t.get("repair_base"):
                 ok, info = self._repair(t, wt)
+                if ok and info is None:                    # já está verde (o que derrubava sumiu): nada a integrar
+                    self.store.update(tid, status=DONE, error=None)
+                    self.store.event("suite_ja_verde", task=tid)
+                    self.log(f"✓ {tid}: a suíte já está verde, nada a consertar")
+                    return True
             else:
                 ok, info = self._build(t, wt)
             if ok:
                 self._finish(t, wt, branch, info)
                 return True
-            return self._fail(t, info)
+            return self._postpone(t) if self._red else self._fail(t, info)
         except BudgetExceeded:
             raise
         except Exception as e:  # erro de infraestrutura nunca pode matar o run inteiro
@@ -250,6 +263,35 @@ class Runner(GitOps, Builder, Research, Goal):
             return False
         finally:
             self._cleanup(tid)
+
+    def _postpone(self, t: Dict[str, Any]) -> bool:
+        """Suíte vermelha ANTES da tarefa: ela nem foi tentada. Volta para a fila (sem triagem, lição nem tentativa) e o conserto passa na frente."""
+        tid = t["id"]
+        self._guards.pop(tid, None)
+        self.store.update(tid, status=PENDING, attempts=0, error=None)
+        self.store.event("tarefa_adiada", task=tid, reason=self._red)
+        self.log(f"  ↺ {tid} volta para a fila: a suíte já estava vermelha antes dela ({self._red})")
+        if not self._ensure_repair(self._red):
+            self._stuck = self._red
+        return False
+
+    def _ensure_repair(self, line: str) -> bool:
+        """UM conserto por vez para a suíte vermelha. False = o conserto falhou e nada foi entregue desde então: criar outro seria queimar modelo em laço."""
+        tasks = self.store.tasks()
+        repairs = [t for t in tasks if t.get("repair_base")]
+        if any(t["status"] in (PENDING, RUNNING) for t in repairs):
+            return True
+        delivered = max((float(t.get("updated") or 0) for t in tasks if t["status"] == DONE), default=0.0)
+        if any(t["status"] == FAILED and float(t.get("updated") or 0) > delivered for t in repairs):
+            return False
+        tid = self.store.next_id()
+        self.store.add({"id": tid, "kind": "build", "repair_base": True, "priority": 0, "replans": 2, "origin": "auto:suite-vermelha",
+                        "title": "Consertar a suíte de testes que já falha",
+                        "goal": f"A suíte do projeto já falha antes de qualquer mudança nova ({line}). Deixe-a verde sem apagar testes.",
+                        "files": [], "test_file": None, "contract": "", "spec": [], "depends_on": []})
+        self.store.event("repair_base", task=tid, line=line)
+        self.log(f"🩹 a suíte já falha ({line}): criada a tarefa {tid} (vai na frente de tudo)")
+        return True
 
     def _fail(self, t: Dict[str, Any], reason: str) -> bool:
         tid = t["id"]
@@ -304,15 +346,8 @@ class Runner(GitOps, Builder, Research, Goal):
         self.store.set_active(phase="conferindo a suíte de testes")
         base = self._suite(self.p.dir)
         self.store.set_active()
-        already = any(t.get("repair_base") and t["status"] in (PENDING, RUNNING) for t in self.store.tasks())
-        if not base.ok and not already:
-            tid = self.store.next_id()
-            self.store.add({"id": tid, "kind": "build", "repair_base": True, "priority": 0, "replans": 2, "origin": "auto:suite-vermelha",
-                            "title": "Consertar a suíte de testes que já falha",
-                            "goal": f"A suíte do projeto já falha antes de qualquer mudança nova ({base.line()}). Deixe-a verde sem apagar testes.",
-                            "files": [], "test_file": None, "contract": "", "spec": [], "depends_on": []})
-            self.store.event("repair_base", task=tid, line=base.line())
-            self.log(f"🩹 a suíte já falha ({base.line()}): criada a tarefa {tid} (prioridade máxima)")
+        if not base.ok:
+            self._ensure_repair(base.line())
 
     # ---------- fechamento: evidência + merge ----------
     def _finish(self, t: Dict[str, Any], wt: Path, branch: str, info: Dict[str, Any]) -> None:

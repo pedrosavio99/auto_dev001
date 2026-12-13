@@ -87,6 +87,7 @@ class Builder:
         base, _ = self._full_suite(pdir, tid)
         self.store.event("suite_base", task=tid, line=base.line())
         if not base.ok:
+            self._red = base.line()
             return False, f"A suíte base JÁ FALHA antes da tarefa ({base.line()}). Conserte primeiro:\n{verify.trim_failure(base.output)}"
         self.store.suite = {"total": base.total, "passed": base.passed, "when": time.strftime("%H:%M:%S")}
 
@@ -252,10 +253,10 @@ class Builder:
 
     def _repair(self, t: Dict[str, Any], wt: Path) -> Tuple[bool, str]:
         pdir, tid = wt / self.p.rel, t["id"]
-        base = self._suite(pdir)
+        base, _ = self._full_suite(pdir, tid)
         self.store.event("suite_base", task=tid, line=base.line())
         if base.ok:
-            return False, "a suíte já passa neste worktree; nada a consertar"
+            return True, None
         ref = git(wt, "rev-parse", "HEAD")
         bmodels, apm, feedback = self._models("build", t), self.p.cfg["attempts_per_model"], ""
         for i in range(apm * len(bmodels)):

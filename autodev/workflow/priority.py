@@ -107,9 +107,9 @@ def rank(tasks: List[Dict[str, Any]], reqs: Optional[Dict[str, Any]], only: Opti
     out = []
     for pos, t in enumerate(ready):
         pts, why = score(t, tasks, reqs, dep)
-        out.append((t.get("priority", 100), -pts, pos, {**t, "_score": pts, "_why": why}))
-    out.sort(key=lambda x: x[:3])
-    return [x[3] for x in out if not only or x[3]["id"] == only]
+        out.append((not t.get("repair_base"), t.get("priority", 100), -pts, pos, {**t, "_score": pts, "_why": why}))
+    out.sort(key=lambda x: x[:4])                                   # suíte vermelha: o conserto vai na frente de tudo
+    return [x[4] for x in out if not only or x[4]["id"] == only]
 
 
 # ---------------------------------------------------------------- checkpoint e órfãos
