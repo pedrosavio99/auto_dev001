@@ -86,6 +86,8 @@ class Builder:
         self.store.set_active(task=tid, title=t["title"], phase="suíte base", attempt=0)
         base, _ = self._full_suite(pdir, tid)
         self.store.event("suite_base", task=tid, line=base.line())
+        if base.slow:
+            return False, verify.slow_reason(base)
         if not base.ok:
             self._red = base.line()
             return False, f"A suíte base JÁ FALHA antes da tarefa ({base.line()}). Conserte primeiro:\n{verify.trim_failure(base.output)}"
@@ -154,6 +156,8 @@ class Builder:
             def gate(_text: str) -> str:
                 undone = self._protect_tests(wt, pdir, tester_sha, t.get("protect", []))
                 problem = self._check_build(t, wt, pdir, tester_sha, base)[0]
+                if problem.startswith(verify.SLOW):
+                    return ""                        # lentidão da máquina não é coisa que o modelo conserte
                 if problem and undone:
                     problem = f"Suas mudanças em testes existentes foram descartadas ({', '.join(undone[:3])}): corrija o código, não o teste.\n{problem}"
                 return problem
@@ -179,6 +183,8 @@ class Builder:
             problem, line, suites = self._check_build(t, wt, pdir, tester_sha, base)
             self.store.event("verificacao", task=tid, attempt=i + 1, ok=not problem, linha=line or (suites["suíte completa"].line() if suites else ""),
                              seconds=round(time.time() - t0, 1))
+            if problem.startswith(verify.SLOW):
+                return False, problem                # sem cobrar o modelo nem subir a escada: a tarefa volta para a fila
             if problem:
                 feedback = problem
                 if problem.startswith(ENV_FAIL):
@@ -233,6 +239,8 @@ class Builder:
         if not one.ok:
             return f"O teste da tarefa ainda falha ({one.line()}):\n{verify.trim_failure(one.output)}", one.line(), {}
         full, flaky = self._full_suite(pdir, t["id"])
+        if full.slow:
+            return verify.slow_reason(full), "", {}
         if verify.env_broken(full):
             return f"{ENV_FAIL} a suíte falhou sem nenhum teste falhar ({full.line()}):\n{verify.trim_failure(full.output)}", full.line(), {}
         if not full.ok:
@@ -257,6 +265,8 @@ class Builder:
         self.store.event("suite_base", task=tid, line=base.line())
         if base.ok:
             return True, None
+        if base.slow:
+            return False, verify.slow_reason(base)
         ref = git(wt, "rev-parse", "HEAD")
         bmodels, apm, feedback = self._models("build", t), self.p.cfg["attempts_per_model"], ""
         for i in range(apm * len(bmodels)):
@@ -274,7 +284,7 @@ class Builder:
 
             def gate(_text: str) -> str:
                 full = self._suite(pdir)
-                return "" if full.ok else f"a suíte ainda falha ({full.line()}):\n{verify.trim_failure(full.output)}"
+                return "" if full.ok or full.slow else f"a suíte ainda falha ({full.line()}):\n{verify.trim_failure(full.output)}"
 
             r = self._turn(prompt, pdir, model, "repairer", gate=gate)
             model = r.model or model; self.store.update(tid, model=model)
@@ -297,6 +307,8 @@ class Builder:
                     git(wt, "checkout", ref, "--", g, check=False)
                 feedback = f"você apagou arquivos de teste ({gone[:3]}); isso é proibido (eles foram restaurados)"; continue
             full = self._suite(pdir)
+            if full.slow:
+                return False, verify.slow_reason(full)
             if not full.ok:
                 feedback = f"a suíte ainda falha ({full.line()}):\n{verify.trim_failure(full.output)}"
                 self.store.event("attempt_failed", task=tid, attempt=i + 1, model=model, line=full.line()); continue

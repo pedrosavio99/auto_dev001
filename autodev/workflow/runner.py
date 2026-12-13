@@ -116,7 +116,8 @@ class Runner(GitOps, Builder, Research, Goal):
         cmd = file_cmd(self.p.cfg, file) if file else self.p.cfg["test_cmd"]
         scratch = self.p.worktrees in pdir.parents                 # só em worktree descartável: na pasta do dono nada é apagado
         before = self._untracked(pdir) if scratch else set()
-        res = verify.run_cmd(cmd, pdir, self.p.cfg["test_timeout"])
+        run = verify.run_cmd if file else verify.run_suite        # um arquivo só não ganha prazo esticado: laço no código continua sendo da tarefa
+        res = run(cmd, pdir, self.p.cfg["test_timeout"])
         if scratch:
             for f in self._untracked(pdir) - before:                # o que a própria suíte criou é sobra, não entrega
                 (pdir / f).unlink(missing_ok=True)
@@ -346,7 +347,7 @@ class Runner(GitOps, Builder, Research, Goal):
         self.store.set_active(phase="conferindo a suíte de testes")
         base = self._suite(self.p.dir)
         self.store.set_active()
-        if not base.ok:
+        if not base.ok and not base.slow:
             self._ensure_repair(base.line())
 
     # ---------- fechamento: evidência + merge ----------

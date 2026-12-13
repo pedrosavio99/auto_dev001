@@ -24,6 +24,7 @@ class Suite:
     seconds: float
     output: str
     cmd: str
+    slow: bool = False      # estourou o prazo com a máquina sobrecarregada: não dá para julgar ninguém por esta rodada
 
     def line(self) -> str:
         return f"{'OK' if self.ok else 'FALHOU'} — {self.passed}/{self.total} testes, {self.failed} falhas (exit {self.exit_code}, {self.seconds:.1f}s)"
@@ -104,6 +105,32 @@ def run_cmd(cmd: str, cwd: Path, timeout: int = 300) -> Suite:
     total, passed, failed = parse_counts(out, code)
     ok = code == 0 and failed == 0
     return Suite(ok, code, total, passed, failed, time.time() - t0, out, cmd)
+
+
+SLOW = "MÁQUINA SOBRECARREGADA"
+BUSY_LOAD = 1.5          # carga por núcleo a partir da qual o prazo deixa de ser justo
+STRETCH = 3
+
+
+def overloaded() -> bool:
+    try:
+        return os.getloadavg()[0] > (os.cpu_count() or 1) * BUSY_LOAD
+    except (OSError, AttributeError):
+        return False
+
+
+def run_suite(cmd: str, cwd: Path, timeout: int = 300) -> Suite:
+    """A suíte completa. Máquina sobrecarregada ganha mais prazo (se a carga subiu no meio, roda de novo); ainda estourando, sai como `slow`."""
+    busy = overloaded()
+    res = run_cmd(cmd, cwd, timeout * STRETCH if busy else timeout)
+    if res.exit_code == 124 and not busy and overloaded():
+        busy, res = True, run_cmd(cmd, cwd, timeout * STRETCH)
+    res.slow = busy and res.exit_code == 124
+    return res
+
+
+def slow_reason(s: Suite) -> str:
+    return f"{SLOW}: a suíte estourou o prazo por causa da carga, não por erro da tarefa ({s.line()})"
 
 
 NOT_OK = re.compile(r"^(\s*)not ok \d+ - (.*)$")

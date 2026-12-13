@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Optional
 
+from autodev.core import verify
 from autodev.engines.base import classify_infra
 
 # (regex no erro, categoria, título, explicação, o que o AutoDev faz sozinho, precisa de você?)
@@ -67,6 +68,10 @@ def _infra_text(err: str) -> str:
 
 def _classify(task: Dict[str, Any]) -> Dict[str, Any]:
     err = str(task.get("error") or "")
+    if verify.SLOW in err:
+        return {"categoria": "infra_carga", "titulo": "A máquina estava sobrecarregada (problema do ambiente, não da tarefa)",
+                "explicacao": "Os testes não terminaram no prazo por falta de processador.", "acao_auto": "Tentar de novo com menos coisas rodando.",
+                "precisa_de_voce": False, "detalhe": err.splitlines()[0][:240]}
     infra = classify_infra(_infra_text(err))
     if infra:
         return {"categoria": "infra_" + infra, "titulo": INFRA_TITLES[infra] + " (problema do ambiente, não da tarefa)",
