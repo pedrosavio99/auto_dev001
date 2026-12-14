@@ -23,8 +23,8 @@
   </nav>
   <div class="sect"><span>Projetos</span><span class="cnt" id="fcount"></span><button id="addf" class="ibtn sm" aria-label="Abrir pasta (Ctrl K)" data-tip="Abrir pasta · Ctrl K"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button></div>
   <div id="folders"></div>
-  <div id="credits" role="button" tabindex="0" hidden aria-label="Créditos de cada motor. Clique para abrir os motores."></div>
-  <div id="usage" role="button" tabindex="0" hidden aria-label="Tokens usados nos últimos 7 dias. Clique para detalhes."><div class="chead"><span>Consumo em 7 dias</span><span class="uv" id="uval">—</span></div><div class="ubar" id="ubar"></div><div class="ul" id="ulab"></div><div class="uw" id="uwarn" hidden></div></div>
+  <div id="credits" hidden aria-label="Créditos de cada motor"></div>
+  <div id="usage" hidden><div class="uhead"><button id="uopen" class="chead" aria-label="Tokens usados nos últimos 7 dias. Clique para detalhes."><span>Consumo em 7 dias</span><span class="uv" id="uval">—</span></button><button id="utoggle" class="ibtn sm" aria-expanded="false" aria-controls="ubody" aria-label="Mostrar o consumo por motor"><svg class="i sm" aria-hidden="true"><use href="#i-chev-d"/></svg></button></div><div id="ubody" hidden><div class="ubar" id="ubar"></div><div class="ul" id="ulab"></div><div class="uw" id="uwarn" hidden></div></div></div>
   <div id="sidefoot"><button id="reopen" class="btn ghost sm" data-tip="Reinicia o app e carrega o código novo; os projetos em andamento continuam rodando"><svg class="i" aria-hidden="true"><use href="#i-retry"/></svg><span>Reabrir app</span></button></div>
 </aside>
 
@@ -153,6 +153,8 @@
     <button id="obsclose" class="ibtn" aria-label="Fechar" title="Fechar (Esc)"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
   </header>
   <div id="obsstats"></div>
+  <section id="obsnow" aria-live="polite"></section>
+  <ul id="obsteam" aria-label="A equipe de agentes e o papel de cada um"></ul>
   <div id="obsresumo" aria-live="polite"></div>
   <div id="obsgraph"></div>
   <div id="obsbar">

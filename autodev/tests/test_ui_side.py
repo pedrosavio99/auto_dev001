@@ -82,6 +82,24 @@ class BarraLateralTest(unittest.TestCase):
         self.assertEqual(pg.locator(".folder .stw").count(), len(NAMES))
         self.assertIn("5", pg.inner_text("#side .sect"))                        # quantos projetos há
 
+    def test_motores_e_consumo_sao_acordeoes_e_nao_cobrem_os_projetos(self):     # pedido do dono (14/12): "esses motores sobrepõem tudo"
+        pg = self.page(1366, 768)
+        pg.wait_for_selector("#credits .chead", timeout=8000)
+        alto = lambda sel: pg.evaluate(f"document.querySelector('{sel}').getBoundingClientRect().height")
+        self.assertEqual(pg.get_attribute("#credits .chead", "aria-expanded"), "false")
+        self.assertLessEqual(alto("#credits"), 62); self.assertLessEqual(alto("#usage"), 50)
+        self.assertTrue(pg.locator("#credits .cr").first.is_hidden()); self.assertTrue(pg.locator("#ubar").is_hidden())
+        pg.click("#credits .chead")
+        self.assertTrue(pg.locator("#credits .cr").first.is_visible()); self.assertTrue(pg.locator("#credits .cdet").first.is_hidden())
+        self.assertRegex(pg.inner_text("#credits .cr >> nth=0"), r"\w+\s+\w+")                 # nome e estado em palavra
+        pg.click("#credits .cr .cn >> nth=0")
+        self.assertTrue(pg.locator("#credits .cdet").first.is_visible())
+        self.assertGreaterEqual(alto("#folders") / alto("#side"), 0.3)
+        pg.click("#utoggle"); self.assertTrue(pg.locator("#ubar").is_visible())
+        pg.reload(); pg.wait_for_selector("#credits .chead", timeout=8000)                  # a escolha fica guardada
+        self.assertEqual(pg.get_attribute("#credits .chead", "aria-expanded"), "true")
+        pg.evaluate("localStorage.clear()")
+
     def test_cabe_no_celular_sem_rolar_para_o_lado(self):
         pg = self.page(390, 844)
         pg.click("#bside") if pg.locator("#bside").count() else None

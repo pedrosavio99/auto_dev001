@@ -5,6 +5,8 @@ import re
 from pathlib import Path
 from typing import Dict, List, Optional
 
+from autodev.knowledge import bigfile
+
 SKIP_DIRS = {"node_modules", ".git", ".autodev", ".worktrees", "__pycache__", "dist", "build", ".venv"}
 CODE_EXT = {".js", ".mjs", ".ts", ".py", ".html", ".css"}
 EXPORT_JS = re.compile(r"^\s*export\s+(?:default\s+)?(?:async\s+)?(?:class|function\*?|const|let|var)\s+([A-Za-z_$][\w$]*)", re.M)
@@ -24,6 +26,16 @@ def _symbols(path: Path, text: str) -> List[str]:
     return []
 
 
+DOC_PY = re.compile(r'''\A(?:\s*(?:#[^\n]*)?\n)*(?:from __future__[^\n]*\n\s*)?[rbu]?(?:"""|\'\'\')\s*([^\n"\']+)''')
+DOC_WEB = re.compile(r"\A(?:\s*(?:['\"]use strict['\"];?|<!DOCTYPE[^>]*>|<html[^>]*>|#![^\n]*))*\s*(?://|/\*+|<!--)\s*\*?\s*([^\n]+)", re.I)
+
+
+def _purpose(suffix: str, text: str) -> str:
+    """A primeira linha de docstring/comentário do arquivo: o contrato do módulo, sempre em dia com o código."""
+    m = (DOC_PY if suffix == ".py" else DOC_WEB).match(text[:600])
+    return m.group(1).replace("*/", "").replace("-->", "").strip()[:80] if m else ""
+
+
 def repo_map(root: Path, src_dirs: List[str], focus: List[str], budget: int) -> str:
     entries: Dict[str, List[str]] = {}
     for sd in src_dirs:
@@ -36,7 +48,8 @@ def repo_map(root: Path, src_dirs: List[str], focus: List[str], budget: int) -> 
             rel = p.relative_to(root)
             text = p.read_text(errors="ignore")
             syms = _symbols(p, text)
-            line = f"{rel} ({text.count(chr(10)) + 1}L)" + (f": {', '.join(syms[:12])}" if syms else "")
+            why = _purpose(p.suffix, text)
+            line = f"{rel} ({text.count(chr(10)) + 1}L)" + (f" — {why}" if why else "") + (f": {', '.join(syms[:12])}" if syms else "")
             entries.setdefault(str(rel.parent), []).append(line)
     focus_dirs = {str(Path(f).parent) for f in focus}
     out, used = [], 0
@@ -73,6 +86,7 @@ def relevant_files(root: Path, task: dict, budget: int) -> str:
                     add(cand)
                     break
     out, used = [], 0
+    wanted = " ".join(str(x) for k in ("title", "goal", "contract", "spec", "error") for x in ([task.get(k)] if isinstance(task.get(k), str) else task.get(k) or []))
     for p in seen:
         try:
             rel = p.relative_to(root.resolve())
@@ -82,7 +96,8 @@ def relevant_files(root: Path, task: dict, budget: int) -> str:
         if used >= budget:
             out.append(f"### {rel}\n(omitido por orçamento)")
             continue
-        body = _read(p, per)
+        text = p.read_text(errors="ignore")
+        body = (bigfile.digest(p.suffix, text, wanted, per) if len(text) > per else None) or _read(p, per)
         out.append(f"### {rel}\n```\n{body}\n```")
         used += len(body)
     return "\n\n".join(out) or "(nenhum arquivo existente ainda)"

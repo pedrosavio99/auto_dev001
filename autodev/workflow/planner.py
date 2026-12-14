@@ -34,7 +34,8 @@ RULES = """Regras (quem executa é um modelo FRACO; seja concreto e pequeno):
 - contract é a única ponte entre quem escreve o teste e quem implementa: tem de ser exato.
 - Ordene por dependência. Prefira primeiro um fluxo ponta a ponta mínimo e USÁVEL, depois aprofundar.
 - Se faltar conhecimento ou material (algoritmo, formato de arquivo, modelo 3D/textura livre, doc de API), crie uma tarefa RESEARCH antes e faça o BUILD ler o resultado em `reads`.
-- Não repita o que o mapa de código já mostra funcionando."""
+- Não repita o que o mapa de código já mostra funcionando.
+- Estrutura (vale para todo projeto, desde a primeira tarefa): um arquivo = uma responsabilidade, com uma linha no topo dizendo para que serve; arquivo novo até 300 linhas; organize por funcionalidade (servidor fino, regra separada do acesso a dados, uma tela por arquivo). Arquivo que já passa de 700 linhas não recebe responsabilidade nova: ela nasce em arquivo próprio, listado em `files`, e o contrato diz quem o carrega."""
 
 UX_RUBRIC = """RÉGUA DE UX (julgue como designer sênior de produto, não como testador; se a evidência traz QUADROS DA TRANSIÇÃO, ABRA-OS em ordem e veja o movimento):
 1) fluxo: dá para cumprir a ação principal sem instrução, em poucos cliques? 2) hierarquia: o olho sabe onde ir; só um botão principal? 3) feedback: cada ação responde na hora; espera, sucesso e erro dizem o que aconteceu em linguagem humana? 4) movimento: as trocas de tela/aba/lista têm transição curta e com propósito, ou piscam? 5) estados: vazio, carregando e erro existem e orientam? 6) consistência e identidade: parece UM produto com personalidade, ou um formulário genérico? 7) texto: sem jargão técnico.

@@ -81,6 +81,7 @@ Gerado das docstrings: para mudar uma linha, mude a docstring do módulo e rode 
 
 **`knowledge/`** — CONHECIMENTO — o que o AutoDev lembra e aprende, e o contexto que monta para o modelo.
 
+- `bigfile.py` — Arquivo grande no pacote do modelo: começo, índice das definições com a linha e os trechos que a tarefa cita.
 - `context.py` — Pacote de contexto montado por CÓDIGO com orçamento fixo — o modelo nunca começa cego.
 - `diagnose.py` — DIAGNÓSTICO EM PORTUGUÊS CLARO, por CÓDIGO: "algo precisa de você" nunca aparece sem dizer O QUE é, POR QUÊ e o que o AutoDev faz…
 - `learning.py` — APRENDER COM OS PRÓPRIOS ERROS — barato (por código, zero token de modelo) e MEDIDO (a dica prova que ajudou, ou é aposentada).
@@ -89,6 +90,7 @@ Gerado das docstrings: para mudar uma linha, mude a docstring do módulo e rode 
 **`quality/`** — QUALIDADE DO PRODUTO — medir o produto rodando e garantir, por CÓDIGO, o que nenhum modelo pode esquecer.
 
 - `invariants.py` — REGRAS IMUTÁVEIS (feedback, erros visíveis, base de UI), impostas pelo CÓDIGO e não por prompt: o sistema não aceita 'pronto' enq…
+- `modular.py` — Catraca de tamanho, por código: arquivo gigante não engorda sem aviso e arquivo novo não nasce gigante.
 - `playwright_check.py` — O navegador automatizado (Playwright) que a sonda e as auditorias usam: existe ou não existe nesta máquina.
 - `probe.py` — SONDA DE USO REAL: um navegador de verdade (Playwright + Firefox) abre o produto rodando e USA como uma pessoa: abre as páginas,…
 - `uiquality.py` — QUALIDADE DE INTERFACE MEDIDA (navegador de verdade, sem LLM): abre cada página no celular (390 px), no tablet (768 px) e no desk…
@@ -118,6 +120,7 @@ Gerado das docstrings: para mudar uma linha, mude a docstring do módulo e rode 
 - `runner_shared.py` — Constantes e a exceção que o laço e seus mixins (`git_ops`, `builder`, `research`, `goal`) compartilham.
 - `suggestions.py` — CAIXA DE SUGESTÕES: o dono escreve observações no app enquanto o AutoDev trabalha; o CÓDIGO as guarda, vira requisito na matriz (…
 - `supervisor.py` — PILOTO AUTOMÁTICO — o AutoDev se retoma sozinho; o dono só é chamado quando reiniciar não adianta.
+- `team.py` — A equipe de agentes vista de fora: o papel de cada um, o que nunca faz, quem está trabalhando agora e em quê (montado por código).
 
 **`delivery/`** — ENTREGA — levar o AutoDev e os produtos até as pessoas.
 

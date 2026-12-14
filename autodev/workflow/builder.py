@@ -15,7 +15,7 @@ from autodev.engines.deepseek import deepseekkeys
 from autodev.engines.groq import groqbrain
 from autodev.engines.openrouter import orkeys
 from autodev.knowledge.context import build_pack
-from autodev.quality import uiquality, uxtasks
+from autodev.quality import modular, uiquality, uxtasks
 from autodev.workflow import feedback
 
 ENV_FAIL = "AMBIENTE:"          # começo do problema quando o runner falha sem nenhum teste falhar: não é culpa do modelo
@@ -70,6 +70,7 @@ class Builder:
                    f"- NÃO edite arquivos de teste (qualquer mudança neles é descartada automaticamente).\n"
                    f"- Código real e completo: sem TODO/stub/placeholder e sem valores fixos que só satisfaçam o teste.\n"
                    f"- Siga o contrato e o estilo do projeto; reutilize o que já existe no mapa de código.\n"
+                   f"- Uma responsabilidade por arquivo; arquivo novo tem até 300 linhas e uma linha no topo dizendo para que serve. Não engorde arquivo que já passa de 700.\n"
                    f"- Rode `{fcmd}` na pasta do projeto e corrija até passar.\n"
                    f"- Se for IMPOSSÍVEL por falta de algo que não existe (módulo, dado, asset), não improvise: responda uma linha "
                    f"começando com `PRECISA:` explicando o que falta.\n"
@@ -146,6 +147,7 @@ class Builder:
         # --- 2) BUILDER: ciclos com escalonamento de modelo ---
         bmodels, apm = self._models("build", t), self.p.cfg["attempts_per_model"]
         feedback, pend, cut, skip = "", None, "", 0
+        nudged = False
         for i in range(apm * len(bmodels)):
             pos = i + skip                               # `skip`: tentativas puladas num degrau que empacou (vigia de progresso)
             model = bmodels[min(pos // apm, len(bmodels) - 1)]
@@ -164,12 +166,18 @@ class Builder:
                         "e devolve o que quebrar.")
 
             def gate(_text: str) -> str:
+                nonlocal nudged
                 undone = self._protect_tests(wt, pdir, tester_sha, t.get("protect", []))
                 problem = self._check_build(t, wt, pdir, tester_sha, base)[0]
                 if problem.startswith(verify.SLOW):
                     return ""                        # lentidão da máquina não é coisa que o modelo conserte
                 if problem and undone:
                     problem = f"Suas mudanças em testes existentes foram descartadas ({', '.join(undone[:3])}): corrija o código, não o teste.\n{problem}"
+                if not problem and not nudged:          # um aviso de tamanho por tarefa; nunca reprova
+                    problem = modular.nudge(self._size_changes(wt, tester_sha))
+                    if problem:
+                        nudged = True
+                        self.store.event("modular_aviso", task=tid, detalhe=problem[:300])
                 return problem
 
             r = self._turn(f"{ask}\n\n{pack}", pdir, model, "builder", gate=gate)
@@ -248,6 +256,9 @@ class Builder:
         bad = self._placeholders(wt, ref)
         if bad:
             return f"código com placeholder/stub proibido: {bad}", "", {}
+        giant = modular.refused(self._size_changes(wt, ref))
+        if giant:
+            return f"arquivo gigante: {giant}", "", {}
         key = self._tree_key(wt, ref)
         if key and self._passed and self._passed[0] == key:        # o portão já aprovou exatamente estes arquivos
             return "", "", self._passed[1]
@@ -276,6 +287,20 @@ class Builder:
         if key and key == self._tree_key(wt, ref):
             self._passed = (key, suites)
         return "", "", suites
+
+    def _size_changes(self, wt: Path, ref: str):
+        """(arquivo, linhas antes, linhas agora) do que a tarefa mudou, para a catraca de tamanho."""
+        names = set(git(wt, "diff", "--name-only", ref, check=False).splitlines())
+        names |= set(git(wt, "ls-files", "--others", "--exclude-standard", check=False).splitlines())
+        out = []
+        for name in sorted(names):
+            f = wt / name
+            if not modular.measured(name) or not f.is_file():
+                continue
+            old = git(wt, "show", f"{ref}:{name}", check=False)
+            known = git(wt, "ls-tree", "--name-only", ref, "--", name, check=False).strip()
+            out.append((name, modular.size(old) if known else None, modular.size(f.read_text(errors="ignore"))))
+        return out
 
     def _repair(self, t: Dict[str, Any], wt: Path) -> Tuple[bool, str]:
         pdir, tid = wt / self.p.rel, t["id"]

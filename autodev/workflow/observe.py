@@ -11,7 +11,7 @@ from typing import Any, Dict, List, Optional
 
 from autodev.core.store import Store, tail_jsonl
 from autodev.knowledge import diagnose
-from autodev.workflow import flowmap, obstext
+from autodev.workflow import flowmap, obstext, team
 
 # o caminho de uma tarefa na arquitetura atual, na ordem (a triagem é o desvio de quem falha)
 NODES = [("fila", "Fila e prioridade"), ("worktree", "Worktree isolado"), ("base", "Suíte base"), ("teste", "Teste primeiro"),
@@ -259,8 +259,11 @@ def snapshot(state_dir: Path, task: str = "", running: bool = False) -> Dict[str
     phase = str(active.get("phase") or "")
     busy = DOING.get(phase, phase) or "entre uma tarefa e outra"        # rodando sem etapa desta tarefa: nunca é "parada"
     base = {"tarefas": recent, "rodando": running, "now": time.time(), "fazendo": busy if running and not (mine and PHASE_NODE.get(phase)) else ""}
+    # quem trabalha agora vale para o projeto todo, mesmo olhando uma tarefa antiga
+    tail = [j for j in tail_jsonl(store.live_file, 64 * 1024) if j.get("task") == active.get("task")] if running else []
+    base["agora_equipe"] = team.current(active, tail, running)
     if not tid or (tid not in tasks and not any(r["id"] == tid for r in recent)):
-        return {**base, "tarefa": None, "agora": None, "nos": [], "arestas": [], "motores": [], "espera": None, "logs": [], "resumo": [],
+        return {**base, "equipe": team.roster([], events, base["agora_equipe"], base["now"]), "tarefa": None, "agora": None, "nos": [], "arestas": [], "motores": [], "espera": None, "logs": [], "resumo": [],
                 "totais": {"turnos": 0, "tokens": 0, "segundos": 0, "execucoes": 0}}
     window = _window(events, tid)
     start = next((e.get("t") or 0 for e in window if e.get("kind") == "task_start"), 0)
@@ -284,7 +287,7 @@ def snapshot(state_dir: Path, task: str = "", running: bool = False) -> Dict[str
     total = {"turnos": sum(n["turnos"] for n in nodes.values()), "tokens": sum(n["tokens"] for n in nodes.values()),
              "segundos": sum(n["segundos"] for n in nodes.values()),
              "execucoes": sum(1 for e in events if e.get("kind") == "task_start" and e.get("task") == tid)}
-    out = {**base,
+    out = {**base, "equipe": team.roster(window, events, base["agora_equipe"], base["now"]),
             "tarefa": {"id": tid, "title": str(t.get("title", ""))[:160], "status": t.get("status", ""), "attempts": t.get("attempts", 0),
                        "req": t.get("req") or ""},
             "agora": {"no": current, "fase": active.get("phase", ""), "modelo": active.get("model_live") or active.get("model") or "",

@@ -140,26 +140,36 @@ function usageBar(u, el0){
   if (u.limit > u.total) seg("rest", u.limit - u.total);
 }
 let C = null;
+/* acordeões da lateral: fechados de saída para não cobrir os projetos; a escolha fica guardada neste navegador */
+const ACC = {get: k => { try { return localStorage.getItem("acc." + k) === "1"; } catch (e) { return false; } },
+  set: (k, v) => { try { localStorage.setItem("acc." + k, v ? "1" : "0"); } catch (e) {} }};
+function accordion(button, body, key){
+  const show = open => { button.setAttribute("aria-expanded", String(open)); body.hidden = !open; };
+  show(ACC.get(key));
+  button.addEventListener("click", ev => { ev.stopPropagation(); const open = body.hidden; ACC.set(key, open); show(open); });
+}
 function renderCredits(){
   const box = $("credits"); if (!C || !C.linhas) return; box.hidden = !C.linhas.length;
   const a = (S && S.active) || {}, live = running && a.task ? {d: "deepseek", s: "sense", r: "openrouter", q: "groq", c: "claude", g: "gemini"}[engCls(a.model_live || a.model)] : null;
-  const rows = C.linhas.map(x => [x.id, x.nome, x.id === live ? "work" : x.estado, x.id === live ? "Trabalhando" : x.rotulo, x.resumo, x.id === "claude" && x.pct != null ? Math.min(100, Math.round(x.pct)) : null, x.nome + ": " + x.principal + (x.detalhe ? " · " + x.detalhe : "")]);
+  const rows = C.linhas.map(x => [x.id, x.nome, x.id === live ? "work" : x.estado, x.id === live ? "Trabalhando" : x.rotulo, x.resumo, x.id === "claude" && x.pct != null ? Math.min(100, Math.round(x.pct)) : null, x.principal + (x.detalhe ? " · " + x.detalhe : "")]);
   once(box, rows, b => {
-    const prontos = C.linhas.filter(x => x.estado === "ok" || x.estado === "aviso").length, head = el("div", "chead");
-    head.append(el("span", "", "Motores"), el("span", "sum " + (prontos ? "ok" : "sem"), prontos + " de " + C.linhas.length + (prontos === 1 ? " pronto" : " prontos")), ic("chev-r", "sm"));
-    b.appendChild(head);
+    const prontos = C.linhas.filter(x => x.estado === "ok" || x.estado === "aviso").length, head = el("button", "chead"), now = rows.find(r => r[2] === "work");
+    head.append(el("span", "", "Motores"), el("span", "sum " + (now ? "work" : prontos ? "ok" : "sem"), now ? now[1] + " trabalhando" : prontos + " de " + C.linhas.length + (prontos === 1 ? " pronto" : " prontos")), ic("chev-d", "sm"));
+    if (now) head.title = prontos + " de " + C.linhas.length + " prontos";
+    const body = el("div", "cbody");
     rows.forEach(([id, nome, estado, rotulo, resumo, pct, tip]) => {
-      const r = el("div", "cr " + estado), n = el("div", "cn"), tag = el("span", "tag");
+      const r = el("div", "cr " + estado), n = el("button", "cn"), tag = el("span", "tag"), det = el("div", "cdet");
       tag.append(ic({ok: "check", work: "activity", aviso: "alert", pausa: "hourglass", sem: "x-c"}[estado] || "check"), document.createTextNode(rotulo));      // cor nunca sozinha: ícone e palavra
-      n.append(el("span", "dot"), el("span", "", nome), tag); r.append(n, el("div", "cd", resumo)); r.title = tip;
-      if (pct != null) { const m = el("div", "meter"), i = document.createElement("i"); i.style.width = pct + "%"; m.appendChild(i); r.appendChild(m); }
-      b.appendChild(r);
+      n.append(el("span", "dot"), el("span", "", nome), tag);
+      det.append(el("div", "cd", resumo), el("div", "cd", tip));
+      if (pct != null) { const m = el("div", "meter"), i = document.createElement("i"); i.style.width = pct + "%"; m.appendChild(i); det.appendChild(m); }
+      r.append(n, det); body.appendChild(r); accordion(n, det, "motor." + id);
     });
+    const go = el("button", "clink", "Abrir Motores"); go.onclick = () => $("beng").click(); body.appendChild(go);
+    b.append(head, body); accordion(head, body, "credits");
   });
 }
 async function pollCredits(){ const c = await api("/api/credits"); if (!c || !c.linhas) return; C = c; renderCredits(); }
-$("credits").onclick = () => $("beng").click();
-$("credits").onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("beng").click(); } };
 async function pollUsage(){
   pollCredits();
   const u = await api("/api/usage"); if (!u || u.total == null) return; U = u;
@@ -203,4 +213,4 @@ function openUsage(){
     b.appendChild(el("div", "unote", "Conta só o que passou pelo AutoDev (tokens informados pelo provedor em cada turno)." + (u.partial ? " Medição começou em " + new Date(u.since * 1000).toLocaleString("pt-BR", {day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"}) + "." : "")));
   });
 }
-$("usage").onclick = openUsage; $("usage").onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openUsage(); } };
+$("uopen").onclick = openUsage; $("ubody").onclick = openUsage; accordion($("utoggle"), $("ubody"), "usage");

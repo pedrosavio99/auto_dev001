@@ -10,7 +10,7 @@ const obsCut = (s, n) => s.length > n ? s.slice(0, n - 1) + "…" : s;
 function openObserve(name){
   Object.assign(OBS, {p: name, task: "", data: null, memo: {}, sig: "", no: ""});
   $("obstitle").textContent = name; $("obspill").textContent = "carregando"; $("obspill").className = "pill";
-  ["obsstats", "obsresumo", "obsgraph", "obslog", "obstask"].forEach(id => { $(id).textContent = ""; }); $("obsgraph").dataset.task = ""; $("obstask").dataset.sig = "";
+  ["obsstats", "obsnow", "obsteam", "obsresumo", "obsgraph", "obslog", "obstask"].forEach(id => { $(id).textContent = ""; }); $("obsgraph").dataset.task = ""; $("obstask").dataset.sig = "";
   if (!$("obs").open) $("obs").showModal();
   clearInterval(OBS.timer); OBS.timer = setInterval(() => { if (!document.hidden) pollObserve(); }, 2000);
   pollObserve();
@@ -38,7 +38,27 @@ function renderObserve(){
     if (d.espera) st.appendChild(chipm("hourglass", "sem motor há " + d.espera.voltas + " voltas", "warn"));
   }
   const sum = $("obsresumo"); sum.textContent = ""; (d.resumo || []).forEach((line, i) => sum.appendChild(el(i ? "div" : "b", "", line)));
-  drawObserve(d); renderObsLog();
+  renderTeam(d); drawObserve(d); renderObsLog();
+}
+const OBS_ROLE = {agora: "trabalhando agora", fez: "já fez a sua parte", falhou: "a última tentativa falhou", espera: "esperando a vez"};
+function renderTeam(d){
+  const now = $("obsnow"), a = d.agora_equipe; now.textContent = ""; now.className = a ? "on" : "";
+  if (a) {
+    const head = el("div", "nh");
+    head.append(ic("activity"), el("b", "", "Agora: " + a.nome), el("span", "", a.fazendo));
+    const meta = [a.tarefa ? a.tarefa + (a.titulo ? " · " + a.titulo : "") : "", a.tentativa ? "tentativa " + a.tentativa : "", a.modelo,
+      a.desde ? "há " + secs(Math.max(0, d.now - a.desde)) : ""].filter(Boolean).join("  ·  ");
+    now.append(head, el("div", "nm", meta));
+  } else now.appendChild(el("div", "nm", d.rodando ? "Entre uma tarefa e outra: nenhum agente trabalhando neste instante." : "Projeto parado: nenhum agente trabalhando."));
+  const team = $("obsteam"); team.textContent = "";
+  (d.equipe || []).forEach(p => {
+    const li = el("li", "role " + p.estado), top = el("div", "rn");
+    top.append(el("span", "dot"), el("b", "", p.nome), el("small", "", p.tipo === "código" ? "código, sem modelo" : "agente"));
+    li.title = p.nunca + (p.modelo ? "  Modelo: " + p.modelo : "");
+    li.append(top, el("div", "rf", p.faz), el("div", "rx", p.nunca), el("div", "rs", OBS_ROLE[p.estado]
+      + (p.turnos ? " · " + p.turnos + (p.turnos === 1 ? " chamada, " : " chamadas, ") + obsTok(p.tokens) + " tokens " + p.escopo : "")));
+    team.appendChild(li);
+  });
 }
 function svgEl(tag, attrs, text){ const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; return e; }
 function drawObserve(d){
