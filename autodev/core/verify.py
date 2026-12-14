@@ -57,7 +57,8 @@ def parse_counts(out: str, code: int):
 
 def test_env() -> Dict[str, str]:
     """Ambiente de teste ÚNICO: o do sistema e o do `run_command` do modelo (sem isso os testes de UX acusavam "AUTODEV_ENGINE ausente" só para o modelo)."""
-    return {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "CI": "1", "AUTODEV_ENGINE": str(REPO_ROOT)}  # sem .pyc velho mascarando edições rápidas
+    return {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUNBUFFERED": "1", "CI": "1",     # sem .pyc velho; saída do servidor de teste na hora
+            "AUTODEV_ENGINE": str(REPO_ROOT)}
 
 
 def env_broken(s: Suite) -> bool:
