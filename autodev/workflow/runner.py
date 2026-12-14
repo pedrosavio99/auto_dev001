@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from autodev.core import verify
-from autodev.core.project import file_cmd, git, Project, ProjectError
+from autodev.core.project import file_cmd, git, Project, ProjectError, run_tests
 from autodev.core.store import DONE, FAILED, PENDING, RUNNING, Store
 from autodev.engines import agent, modelmem
 from autodev.engines.groq import groqbrain
@@ -113,11 +113,10 @@ class Runner(GitOps, Builder, Research, Goal):
             pass
 
     def _suite(self, pdir: Path, file: Optional[str] = None) -> verify.Suite:
-        cmd = file_cmd(self.p.cfg, file) if file else self.p.cfg["test_cmd"]
         scratch = self.p.worktrees in pdir.parents                 # só em worktree descartável: na pasta do dono nada é apagado
         before = self._untracked(pdir) if scratch else set()
-        run = verify.run_cmd if file else verify.run_suite        # um arquivo só não ganha prazo esticado: laço no código continua sendo da tarefa
-        res = run(cmd, pdir, self.p.cfg["test_timeout"])
+        # um arquivo só não ganha prazo esticado: laço no código continua sendo da tarefa
+        res = verify.run_cmd(file_cmd(self.p.cfg, file), pdir, self.p.cfg["test_timeout"]) if file else run_tests(self.p.cfg, pdir)
         if scratch:
             for f in self._untracked(pdir) - before:                # o que a própria suíte criou é sobra, não entrega
                 (pdir / f).unlink(missing_ok=True)

@@ -5,10 +5,13 @@ import fcntl
 import json
 import os
 import re
+import shlex
 import subprocess
 import threading
 from pathlib import Path
 from typing import Optional
+
+from autodev.core import verify
 
 CONFIG_NAME = "autodev.json"
 
@@ -128,8 +131,41 @@ def git(repo: Path, *args: str, check: bool = True) -> str:
     return r.stdout.strip()
 
 
+JS_SUFFIXES = (".js", ".mjs", ".cjs")
+
+
+def _python_runner(cfg: dict) -> bool:
+    return bool(re.search(r"\b(unittest|pytest)\b", cfg.get("test_file_cmd") or ""))
+
+
 def file_cmd(cfg: dict, file: str) -> str:
+    """Comando de UM arquivo de teste. JavaScript em projeto Python vai para o node: o unittest roda zero casos e sai com sucesso."""
+    if Path(file).suffix in JS_SUFFIXES and _python_runner(cfg):
+        return f"node --test {shlex.quote(file)}"
     return cfg["test_file_cmd"].format(file=file, name=Path(file).name)
+
+
+def js_suite_files(cfg: dict, d: Path) -> list:
+    """Testes JavaScript que o comando de um projeto Python não enxerga."""
+    if not _python_runner(cfg):
+        return []
+    found = set()
+    for tdir in cfg.get("test_dirs") or ["tests"]:
+        for f in (d / tdir).rglob("*"):
+            rel = f.relative_to(d)
+            skip = any(x in ("node_modules", "fixtures") or x.startswith(".") for x in rel.parts)
+            if not skip and f.suffix in JS_SUFFIXES and (f.name.startswith("test_") or f.stem.endswith(".test")) and f.is_file():
+                found.add(rel.as_posix())
+    return sorted(found)
+
+
+def run_tests(cfg: dict, d: Path) -> verify.Suite:
+    """A suíte completa do projeto, com os testes de todas as linguagens dele."""
+    res = verify.run_suite(cfg["test_cmd"], d, cfg["test_timeout"])
+    files = js_suite_files(cfg, d)
+    if not files:
+        return res
+    return verify.join_suites(res, verify.run_suite("node --test " + " ".join(map(shlex.quote, files)), d, cfg["test_timeout"]))
 
 
 PY_SERVERS = ("src/server.py", "server.py", "src/app.py", "app.py", "src/main.py", "main.py", "src/servidor.py", "servidor.py")

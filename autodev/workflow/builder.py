@@ -231,6 +231,9 @@ class Builder:
         if why:
             return f"o teste é frágil: {why}", True, None
         red = self._suite(pdir, t["test_file"])
+        if red.ok and not red.total:
+            return (f"o sistema não contou NENHUM caso em {t['test_file']} (comando: {red.cmd}). Escreva os casos de um jeito que esse comando execute "
+                    "(no unittest: classe TestCase com métodos test_*)."), True, None
         if red.ok:
             return "o teste PASSA sem implementação — ele não testa nada de real. Verifique comportamentos concretos do contrato.", True, None
         bad = testcheck.red_problem(red.output, tfile, pdir, t)

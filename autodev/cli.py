@@ -10,7 +10,7 @@ import traceback
 from pathlib import Path
 
 from autodev.core import verify
-from autodev.core.project import Project, ProjectError
+from autodev.core.project import Project, ProjectError, run_tests
 from autodev.core.store import Store
 from autodev.core.toolchain import ensure_node
 from autodev.engines import agent
@@ -312,7 +312,7 @@ def cmd_feedback(p, a):
 
 
 def cmd_verify(p, a):
-    s = verify.run_cmd(p.cfg["test_cmd"], p.dir, p.cfg["test_timeout"])
+    s = run_tests(p.cfg, p.dir)
     ev = verify.write_evidence(p.evidence_dir, "manual", p.head(), {"suíte completa": s})
     print(s.line() + f"\nevidência: {ev}")
     if not s.ok:

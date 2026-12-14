@@ -155,6 +155,13 @@ def run_suite(cmd: str, cwd: Path, timeout: int = 300) -> Suite:
     return res
 
 
+def join_suites(a: Suite, b: Suite) -> Suite:
+    """Duas rodadas de linguagens diferentes como uma só; a saída da que falhou vem primeiro."""
+    first, second = (b, a) if a.ok and not b.ok else (a, b)
+    return Suite(a.ok and b.ok, a.exit_code or b.exit_code, a.total + b.total, a.passed + b.passed, a.failed + b.failed,
+                 a.seconds + b.seconds, f"{first.output}\n{second.output}", f"{a.cmd} && {b.cmd}", a.slow or b.slow)
+
+
 def slow_reason(s: Suite) -> str:
     return f"{SLOW}: a suíte estourou o prazo por causa da carga, não por erro da tarefa ({s.line()})"
 
