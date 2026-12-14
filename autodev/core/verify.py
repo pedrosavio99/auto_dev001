@@ -146,12 +146,21 @@ def overloaded() -> bool:
         return False
 
 
+_LONG: set = set()          # comandos que já mostraram precisar de mais que o prazo normal mesmo com a máquina folgada
+
+
 def run_suite(cmd: str, cwd: Path, timeout: int = 300) -> Suite:
-    """A suíte completa. Máquina sobrecarregada ganha mais prazo (se a carga subiu no meio, roda de novo); ainda estourando, sai como `slow`."""
+    """A suíte completa. Estourar o prazo normal não a torna vermelha: roda de novo com o triplo (suíte comprida ou carga que subiu), e o
+    comando que precisou disso já começa com o triplo na vez seguinte. Estourando o triplo: com a máquina sobrecarregada é `slow`; folgada, trava
+    de verdade."""
     busy = overloaded()
-    res = run_cmd(cmd, cwd, timeout * STRETCH if busy else timeout)
-    if res.exit_code == 124 and not busy and overloaded():
-        busy, res = True, run_cmd(cmd, cwd, timeout * STRETCH)
+    long = busy or cmd in _LONG
+    res = run_cmd(cmd, cwd, timeout * STRETCH if long else timeout)
+    if res.exit_code == 124 and not long:
+        res = run_cmd(cmd, cwd, timeout * STRETCH)
+        busy = overloaded()
+        if res.exit_code != 124:
+            _LONG.add(cmd)
     res.slow = busy and res.exit_code == 124
     return res
 
