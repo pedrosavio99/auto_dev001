@@ -19,6 +19,7 @@ from autodev.engines.groq import groq_agent, groqbrain, groqkeys
 from autodev.engines.sense import sensekeys
 
 OUT_CAP = 16000
+LITE_OUT_CAP = 8000     # o lite divaga até o teto; medido (A/B, 20 pares): mesmo acerto com 24% menos tokens
 BUILD_TIME = 1.5               # implementar com este motor é lento (mediana medida: 765 s de um teto de 900 s) e grátis: ganha mais tempo
 
 
@@ -40,7 +41,7 @@ def _chat(messages: List[Dict[str, Any]], models: List[str], deadline: float, em
             return None, None, groq_agent._quota(f"limite de uso (quota) esgotado: {why} (o primeiro volta em {int(wait)}s)", t0, wait, 0)
         model = pick["model"]
         label = k.get("label") or k["id"]
-        payload = {"model": model, "messages": messages, "tools": groq_agent.TOOLS, "tool_choice": "auto", "temperature": 0.2, "max_tokens": OUT_CAP}
+        payload = {"model": model, "messages": messages, "tools": groq_agent.TOOLS, "tool_choice": "auto", "temperature": 0.2, "max_tokens": LITE_OUT_CAP if sensekeys.pool_of(model) == "lite" else OUT_CAP}
         st, h, body = sensekeys.http("POST", "/chat/completions", k["key"], payload, timeout=max(5.0, min(240.0, deadline - time.time())))
         if st == 200:
             try:
