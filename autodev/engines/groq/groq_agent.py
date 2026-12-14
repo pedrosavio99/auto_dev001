@@ -114,10 +114,7 @@ def test_counts(out: str) -> Optional[Tuple[int, int]]:
 
 
 def _kill(p: subprocess.Popen) -> None:
-    try:
-        os.killpg(p.pid, signal.SIGKILL)
-    except (ProcessLookupError, PermissionError):
-        pass
+    verify.signal_session(p.pid, signal.SIGKILL)
 
 
 def _page(lines: List[str], off: int, limit: int) -> str:
@@ -318,10 +315,7 @@ def run_loop(prompt: str, cwd: Path, name: str, timeout: int, on_event: Optional
 
 def _kill_all(bg: List[int]) -> None:
     while bg:
-        try:
-            os.killpg(bg.pop(), signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):
-            pass
+        verify.signal_session(bg.pop(), signal.SIGKILL)
 
 
 def _loop(prompt: str, cwd: Path, name: str, timeout: int, on_event: Optional[Callable[[Dict], None]], *, bg: List[int], prefix: str, label: str,

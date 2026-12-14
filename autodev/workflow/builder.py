@@ -19,6 +19,7 @@ from autodev.quality import uiquality, uxtasks
 from autodev.workflow import feedback
 
 ENV_FAIL = "AMBIENTE:"          # começo do problema quando o runner falha sem nenhum teste falhar: não é culpa do modelo
+IMPORT_LINE = re.compile(r"^\s*(?:import\b|from\b|(?:const|let|var)\b.*\brequire\()")   # acrescentar um caso pode mexer nos imports
 
 
 
@@ -100,7 +101,13 @@ class Builder:
         # --- 1) TESTER: o teste nasce vermelho ---
         tfile = pdir / tf
         need = min(3, len(t["spec"]))
-        if not tfile.exists():
+        # teste que já existe e passa não prova nada desta tarefa (e a suíte não teria como crescer): o testador acrescenta um caso
+        before = ""
+        if tfile.exists() and tf not in (t.get("fixtures") or {}) and self._suite(pdir, tf).ok:
+            before, need = tfile.read_text(errors="ignore"), max(need, verify.count_test_cases(tfile) + 1)
+            tester_p += (f"\n\n## O arquivo `{tf}` JÁ EXISTE e passa\nACRESCENTE nele ao menos um caso que falhe sem esta tarefa (algo do spec "
+                         f"que ainda não é verificado). Não apague nem altere os casos que já estão lá.")
+        if before or not tfile.exists():
             fb, tmodels, pend = "", self._models("test", t), None
             total = self.p.cfg["attempts_per_model"] * len(tmodels)
             for i in range(total):
@@ -110,17 +117,20 @@ class Builder:
                 self.store.set_active(task=tid, title=t["title"], phase="escrevendo teste", attempt=i + 1, model=agent.shown(model))
                 strict = i < total - 1                      # na última tentativa um teste frágil ainda vale mais que nenhum
                 r = self._turn(tester_p + (f"\n\n## Sua tentativa anterior foi rejeitada\n{fb}" if fb else ""), pdir, model, "tester",
-                               gate=lambda _text, strict=strict: self._test_problem(t, pdir, need, strict)[0])
+                               gate=lambda _text, strict=strict: self._test_problem(t, pdir, need, strict, before)[0])
                 model = r.model or model
                 pend = r
                 if not r.ok:
                     fb = f"agente falhou: {r.error}"; continue
-                problem, drop, red = self._test_problem(t, pdir, need, strict)
+                problem, drop, red = self._test_problem(t, pdir, need, strict, before)
                 if problem:
                     fb = problem
                     self.store.event("teste_recusado", task=tid, motivo=problem[:200])
                     if drop:
-                        tfile.unlink()
+                        if before:
+                            tfile.write_text(before)          # o que já existia volta como estava
+                        else:
+                            tfile.unlink()
                     continue
                 cases = verify.count_test_cases(tfile)
                 self.store.event("test_red", task=tid, cases=cases, line=red.line())
@@ -204,11 +214,16 @@ class Builder:
             self._verdict("builder", pend, False)
         return False, f"esgotadas as tentativas do builder. Último erro:\n{feedback}"
 
-    def _test_problem(self, t: Dict[str, Any], pdir: Path, need: int, strict: bool) -> Tuple[str, bool, Optional[verify.Suite]]:
+    def _test_problem(self, t: Dict[str, Any], pdir: Path, need: int, strict: bool, before: str = "") -> Tuple[str, bool, Optional[verify.Suite]]:
         """(problema, apagar o arquivo?, rodada vermelha). Sem problema = o teste vale e falha pelo motivo certo."""
         tfile = pdir / t["test_file"]
         if not tfile.exists():
             return f"o arquivo {t['test_file']} não foi criado", False, None
+        if before:
+            kept = set(tfile.read_text(errors="ignore").splitlines())
+            gone = [x for x in before.splitlines() if x.strip() and x not in kept and not IMPORT_LINE.match(x)]
+            if gone:
+                return f"você apagou ou alterou o que já existia no teste (ex.: `{gone[0].strip()[:80]}`): só acrescente", True, None
         cases = verify.count_test_cases(tfile)
         if cases < need:
             return f"só {cases} casos de teste; precisa de pelo menos {need}", False, None

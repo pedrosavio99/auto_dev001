@@ -21,6 +21,8 @@ ARMS = ("antes", "depois")
 QUOTA_WAIT = 1800
 
 
+SLOW_MARK = "MÁQUINA SOBRECARREGADA"     # = verify.SLOW; escrito aqui porque o filho importa o AutoDev da versão comparada
+
 def sh(cwd: Path, *a: str) -> str:
     return subprocess.run(["git", "-C", str(cwd), *a], capture_output=True, text=True, check=True).stdout
 
@@ -51,6 +53,13 @@ def candidates(project_dir: Path, tasks: List[Dict[str, Any]]) -> List[Dict[str,
             pass
         out.append({"task": t, "base": f"{sha}^", "sha": sha, "test": test, "repo": str(repo), "rel": rel.as_posix()})
     return sorted(out, key=lambda c: int("".join(x for x in c["task"]["id"] if x.isdigit()) or 0), reverse=True)
+
+
+def estado(ok: bool, quota: bool, why: str) -> str:
+    """'infra' (repete depois), 'base' (a tarefa não serve para comparar) ou 'valido'. Cota e máquina sobrecarregada não são culpa da versão."""
+    if not ok and (quota or SLOW_MARK in why):
+        return "infra"
+    return "base" if why.startswith("A suíte base") else "valido"
 
 
 def child(spec_file: str) -> None:
@@ -91,7 +100,7 @@ def child(spec_file: str) -> None:
     t0 = time.time()
     ok, info = r._build(r.store.get(t["id"]), wt)
     why = "" if ok else str(info)
-    state = "infra" if seen["quota"] and not ok else ("base" if why.startswith("A suíte base") else "valido")
+    state = estado(bool(ok), seen["quota"], why)
     Path(spec["result"]).write_text(json.dumps({"ok": bool(ok), "estado": state, "motivo": why[:600], "seg": round(time.time() - t0),
                                                "tokens": seen["tokens"]}, ensure_ascii=False))
 

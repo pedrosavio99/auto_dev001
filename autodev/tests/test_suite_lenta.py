@@ -15,6 +15,7 @@ from autodev.engines.agent import AgentResult
 from autodev.knowledge import learning
 from autodev.tests import test_existing
 from autodev.tests.test_suite_vermelha import TASK, TEST_MUL, writes
+from autodev.workflow import bench
 
 IMPL = "def mul(a, b):\n    return a * b\n"
 
@@ -132,6 +133,17 @@ class TarefaNaoPagaPelaCargaTest(unittest.TestCase):
             res = r._suite(self.p.dir, "tests/test_calc.py")
         self.assertTrue(res.ok)
 
+
+
+class ComparativoTest(unittest.TestCase):
+    def test_rodada_lenta_nao_conta_como_falha_da_versao(self):
+        self.assertEqual(bench.estado(False, False, verify.SLOW + ": a suíte estourou o prazo"), "infra")
+
+    def test_os_outros_resultados_continuam_iguais(self):
+        self.assertEqual(bench.estado(False, True, "x"), "infra")
+        self.assertEqual(bench.estado(False, False, "A suíte base JÁ FALHA antes da tarefa"), "base")
+        self.assertEqual(bench.estado(False, False, "o teste ainda falha"), "valido")
+        self.assertEqual(bench.estado(True, True, ""), "valido")
 
 if __name__ == "__main__":
     unittest.main()

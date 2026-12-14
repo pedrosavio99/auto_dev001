@@ -68,20 +68,46 @@ def env_broken(s: Suite) -> bool:
 TERM_GRACE = 3.0
 
 
+def signal_session(sid: int, sig: int) -> int:
+    """Manda `sig` ao grupo e a todo processo da mesma sessão (`timeout` e `setpgid` criam grupo próprio e escapavam do killpg).
+    Devolve quantos ainda respondem; com `sig` 0 só confere."""
+    found = 0
+    try:
+        os.killpg(sid, sig)
+        found = 1
+    except (ProcessLookupError, PermissionError):
+        pass
+    try:
+        names = os.listdir("/proc")
+    except OSError:
+        return found
+    for name in names:
+        if not name.isdigit():
+            continue
+        try:
+            with open(f"/proc/{name}/stat", errors="replace") as f:
+                stat = f.read()
+            state, _ppid, group, session = stat[stat.rindex(")") + 2:].split()[:4]
+            if int(session) == sid and int(group) != sid and state != "Z":
+                os.kill(int(name), sig)
+                found += 1
+        except (OSError, ValueError):
+            pass
+    return found
+
+
 def _end_group(p: subprocess.Popen, grace: float) -> None:
     """Mata o que sobrou do comando (servidor que o teste deixou ligado segura a porta e derruba as próximas rodadas).
     `grace` > 0 pede para sair primeiro: quem tem `finally` fecha o que abriu em outra sessão (o produto da medição de UX)."""
-    try:
-        if grace:
-            os.killpg(p.pid, signal.SIGTERM)
-            end = time.time() + grace
-            while time.time() < end:
-                p.poll()                                   # recolhe o shell: zumbi ainda conta como vivo no grupo
-                os.killpg(p.pid, 0)
-                time.sleep(0.05)
-        os.killpg(p.pid, signal.SIGKILL)
-    except (ProcessLookupError, PermissionError):
-        pass
+    if grace:
+        signal_session(p.pid, signal.SIGTERM)
+        end = time.time() + grace
+        while time.time() < end:
+            p.poll()                                       # recolhe o shell: zumbi ainda conta como vivo no grupo
+            if not signal_session(p.pid, 0):
+                break
+            time.sleep(0.05)
+    signal_session(p.pid, signal.SIGKILL)
     p.wait()
 
 
