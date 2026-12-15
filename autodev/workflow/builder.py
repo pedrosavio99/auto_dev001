@@ -15,7 +15,7 @@ from autodev.engines.deepseek import deepseekkeys
 from autodev.engines.groq import groqbrain
 from autodev.engines.openrouter import orkeys
 from autodev.knowledge.context import build_pack
-from autodev.quality import modular, uiquality, uxtasks
+from autodev.quality import modular, oldtest, uiquality, uxtasks
 from autodev.workflow import feedback
 
 ENV_FAIL = "AMBIENTE:"          # começo do problema quando o runner falha sem nenhum teste falhar: não é culpa do modelo
@@ -74,6 +74,7 @@ class Builder:
                    f"- Rode `{fcmd}` na pasta do projeto e corrija até passar.\n"
                    f"- Se for IMPOSSÍVEL por falta de algo que não existe (módulo, dado, asset), não improvise: responda uma linha "
                    f"começando com `PRECISA:` explicando o que falta.\n"
+                   f"- Se um teste ANTIGO exigir um valor que o spec muda, não contorne: responda `PRECISA:` citando o arquivo e o número da linha.\n"
                    f"- Termine com 3 linhas: o que fez / arquivos / resultado do teste.\n\n{head}{ui}")
         return tester, builder
 
@@ -143,6 +144,7 @@ class Builder:
                     self._verdict("tester", pend, False)
                 return False, f"não foi possível obter um teste válido: {fb}"
         tester_sha = self._commit(wt, f"test({tid}): {t['title']}")
+        released = False                         # teste antigo que contradiz o spec: o testador ajusta o valor uma vez por tarefa
 
         # --- 2) BUILDER: ciclos com escalonamento de modelo ---
         bmodels, apm = self._models("build", t), self.p.cfg["attempts_per_model"]
@@ -193,7 +195,10 @@ class Builder:
                 cut = r.error[:200]
             m = re.search(r"(?m)^\s*PRECISA:\s*(.+)$", r.text)
             if m:
-                return False, f"BLOQUEIO declarado pelo executor: {m.group(1)[:300]}"
+                updated = "" if released else self._release_old_asserts(t, wt, pdir, tester_sha, m.group(1))
+                if not updated:
+                    return False, f"BLOQUEIO declarado pelo executor: {m.group(1)[:300]}"
+                released, tester_sha = True, updated
             # tests são sagrados: reverte qualquer modificação em testes existentes
             self._protect_tests(wt, pdir, tester_sha, t.get("protect", []))
             self.store.set_active(**{**self.store.active, "phase": "verificando"})
@@ -221,6 +226,52 @@ class Builder:
         if pend:
             self._verdict("builder", pend, False)
         return False, f"esgotadas as tentativas do builder. Último erro:\n{feedback}"
+
+    def _release_old_asserts(self, t: Dict[str, Any], wt: Path, pdir: Path, ref: str, reason: str) -> str:
+        """O executor parou citando verificação ANTIGA que contradiz a tarefa: o TESTADOR (nunca quem escreve o código) pode trocar só o valor
+        esperado daquelas linhas. Devolve o novo commit dos testes, ou "" se nada foi liberado ou a mudança passou do permitido."""
+        tid, start = t["id"], f"{ref}~1"
+        dirs = tuple(f"{d}/" for d in self.p.cfg["test_dirs"])
+        found = {}                                # arquivo -> (texto agora, linhas liberadas)
+        for name in {t["test_file"], *re.findall(r"[\w./\-]+\.(?:py|js|mjs|cjs|ts)\b", reason)}:
+            if not name.startswith(dirs):
+                continue
+            base = git(wt, "show", f"{start}:{(self.p.rel / name).as_posix()}", check=False)
+            now = git(wt, "show", f"{ref}:{(self.p.rel / name).as_posix()}", check=False)
+            lines = oldtest.released(reason, name, base, now) if base and now else set()
+            if lines:
+                found[name] = (now, lines)
+        if not found:
+            return ""
+        where = "\n".join(f"- `{n}`, linha {i}: `{text.splitlines()[i - 1].strip()}`" for n, (text, lines) in found.items() for i in sorted(lines))
+        ask = (f"Você é o TESTER. O executor parou porque um teste antigo contradiz esta tarefa:\n> {reason[:600]}\n\n"
+               f"## Spec da tarefa\n" + "\n".join(f"- {x}" for x in t["spec"]) + f"\n\n## Linhas liberadas\n{where}\n\n"
+               f"Se, e só se, o spec MUDA o que a linha afirma, troque nela SOMENTE o valor esperado e ponha no fim da mesma linha um comentário "
+               f"`atualizado ({tid}): motivo`. A verificação continua a mesma, o número de linhas não muda e nada mais é alterado. "
+               f"Se a linha antiga continua certa, não mude nada. Não rode nada.")
+
+        def problem(_text: str = "") -> str:
+            for n, (text, lines) in found.items():
+                bad = oldtest.violation(text.rstrip("\n"), (pdir / n).read_text(errors="ignore").rstrip("\n"), lines) if (pdir / n).exists() else "o teste sumiu"
+                if bad:
+                    return f"{n}: {bad}"
+            return ""
+
+        self.store.set_active(**{**self.store.active, "phase": "ajustando teste antigo"})
+        r = self._turn(ask, pdir, self._models("test", t)[0], "tester", gate=problem)
+        bad = problem() if r.ok else r.error
+        changes = [] if bad else [(n, i, text.splitlines()[i - 1].strip(), (pdir / n).read_text(errors="ignore").splitlines()[i - 1].strip())
+                                  for n, (text, lines) in found.items() for i in sorted(lines)]
+        changes = [c for c in changes if c[2] != c[3]]
+        if not changes:
+            for n in found:
+                git(wt, "checkout", ref, "--", (self.p.rel / n).as_posix(), check=False)
+            self.store.event("teste_recusado", task=tid, motivo=f"ajuste de teste antigo: {bad or 'o testador manteve a linha'}"[:200])
+            return ""
+        for n, i, old, new in changes:
+            self.store.event("teste_antigo_atualizado", task=tid, arquivo=n, linha=i, antes=old[:200], depois=new[:200], motivo=reason[:200])
+            self.log(f"  ✎ teste antigo atualizado ({n}:{i}): {new[:110]}")
+        return self._commit_only(wt, [(self.p.rel / n).as_posix() for n in found], f"test({tid}): atualiza valor de teste antigo que contradizia a tarefa")
 
     def _test_problem(self, t: Dict[str, Any], pdir: Path, need: int, strict: bool, before: str = "") -> Tuple[str, bool, Optional[verify.Suite]]:
         """(problema, apagar o arquivo?, rodada vermelha). Sem problema = o teste vale e falha pelo motivo certo."""

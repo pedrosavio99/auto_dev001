@@ -75,6 +75,12 @@ class GitOps:
             git(wt, *GIT_ID, "commit", "-q", "-m", msg)
         return git(wt, "rev-parse", "--short", "HEAD")
 
+    def _commit_only(self, wt: Path, names: List[str], msg: str) -> str:
+        """Commit só destes arquivos: o resto do worktree (o código ainda em conferência) fica como está."""
+        git(wt, "add", "--", *names)
+        git(wt, *GIT_ID, "commit", "-q", "-m", msg)
+        return git(wt, "rev-parse", "--short", "HEAD")
+
     def _restore_except(self, keep: str) -> None:
         """O analista não pode editar nada além do resumo: o que ele mexer fora disso é desfeito."""
         for ln in git(self.p.repo, "status", "--porcelain", check=False).splitlines():

@@ -35,6 +35,9 @@ def _n(rx: str, text: str) -> Optional[int]:
     return int(m.group(1)) if m else None
 
 
+NOTHING_RAN = re.compile(r"^(?:NO TESTS RAN|=+ no tests ran)", re.M)     # unittest e pytest
+
+
 def parse_counts(out: str, code: int):
     """Entende TAP do node, unittest e pytest."""
     total = _n(r"^(?:#|ℹ) tests (\d+)", out); passed = _n(r"^(?:#|ℹ) pass (\d+)", out); failed = _n(r"^(?:#|ℹ) fail (\d+)", out)      # ℹ: Node 23+
@@ -130,6 +133,8 @@ def run_cmd(cmd: str, cwd: Path, timeout: int = 300) -> Suite:
             _end_group(p, grace)
         out = f"TIMEOUT após {timeout}s\n{read(fo)}" if code == 124 and grace else read(fo) + read(fe)
     total, passed, failed = parse_counts(out, code)
+    if code == 5 and not total and NOTHING_RAN.search(out):     # Python 3.12+ sai com 5 sem caso nenhum: igual às versões antigas (0)
+        code = 0
     ok = code == 0 and failed == 0
     return Suite(ok, code, total, passed, failed, time.time() - t0, out, cmd)
 

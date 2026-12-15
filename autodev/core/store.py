@@ -127,7 +127,7 @@ class Store:
 
     # ---- eventos (tudo aqui é produzido pelo código, nunca pelo modelo) ----
     def event(self, kind: str, **fields: Any) -> None:
-        rec = {"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "t": round(time.time(), 3), "kind": kind, **fields}
+        rec = {"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "t": time.time(), "kind": kind, **fields}
         with self.events_file.open("a") as f:
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
         self.write_status()

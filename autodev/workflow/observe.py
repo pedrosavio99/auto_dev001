@@ -147,6 +147,8 @@ def _system_line(e: Dict[str, Any]) -> Optional[tuple]:
         return "base", "ok", "os testes já passam: nada a consertar"
     if k == "teste_recusado":
         return "teste", "aviso", f"teste recusado: {e.get('motivo', '')}"
+    if k == "teste_antigo_atualizado":
+        return "teste", "aviso", f"teste antigo atualizado em {e.get('arquivo', '')}:{e.get('linha', '')} — antes `{e.get('antes', '')}`, agora `{e.get('depois', '')}`"
     if k == "test_red":
         return "teste", "ok", f"teste nasceu vermelho ({e.get('cases', '?')} casos)"
     if k == "agent_turn":
