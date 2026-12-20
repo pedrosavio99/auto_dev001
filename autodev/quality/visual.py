@@ -16,6 +16,8 @@ from pathlib import Path
 from typing import List, Optional, Tuple
 from urllib.parse import parse_qs, urlparse
 
+from autodev.core import heavy
+
 
 def firefox() -> Optional[str]:
     cands = sorted(Path.home().glob(".cache/ms-playwright/firefox-*/firefox/firefox"), reverse=True)
@@ -110,8 +112,9 @@ def screenshot(url: str, out: Path, width: int = 1280, height: int = 800, hold: 
     try:
         out.parent.mkdir(parents=True, exist_ok=True)
         wrap = f"http://127.0.0.1:{srv.server_address[1]}/w?u={urllib.request.quote(url, safe='')}"
-        subprocess.run([ff, "--headless", "--no-remote", "--profile", str(prof), "--window-size", f"{width},{height}", "--screenshot", str(out), wrap],
-                       capture_output=True, text=True, timeout=timeout)
+        with heavy.slot("navegador"):
+            subprocess.run([ff, "--headless", "--no-remote", "--profile", str(prof), "--window-size", f"{width},{height}", "--screenshot", str(out), wrap],
+                           capture_output=True, text=True, timeout=timeout)
         return out.exists() and out.stat().st_size > 800
     except Exception:
         return False

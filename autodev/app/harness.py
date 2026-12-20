@@ -17,12 +17,14 @@ from autodev.app.engines_api import EnginesApi
 from autodev.app.intake import Intake
 from autodev.app.products import Products
 from autodev.app.runs import RunControl
+from autodev.app import throttle
 from autodev.app.views import Views
 
 
 class Harness(RunControl, Views, Products, EnginesApi, Intake):
     def __init__(self, root: Path = ROOT):
         self.root = root
+        self.gate_load = True          # a fila do orquestrador respeita a carga da máquina (os testes com harness falso ficam de fora)
         self.on_reopen = None          # preenchido por serve(): pede ao servidor para terminar e se relançar
         self.procs: Dict[str, subprocess.Popen] = {}
         self.fb_dir = home() / "harness" / "feedback"
@@ -30,6 +32,7 @@ class Harness(RunControl, Views, Products, EnginesApi, Intake):
         self.last_box = 0.0
         self.rate: Dict[str, List[float]] = {}
         self.products: Dict[str, Tuple[subprocess.Popen, int]] = {}
+        self.memo = throttle.Memo()    # respostas da tela com orçamento de CPU (zera a cada ação do dono)
         self.orch = Orchestrator(self)
         self.pilot = supervisor.Supervisor(self)
         self.pinger = pings.Pinger(self)

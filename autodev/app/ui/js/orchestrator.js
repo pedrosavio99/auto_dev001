@@ -13,6 +13,7 @@ function renderOrch(){
   const k = $("okpis"); k.textContent = ""; const kp = (v, l, cls) => { const d = el("div", "kpi " + (cls || "")); d.append(el("b", "", String(v)), el("span", "", l)); return d; };
   k.append(kp(o.running + "/" + o.max_parallel, "projetos trabalhando", o.running ? "warn" : ""), kp(o.slots, "vagas livres", o.slots ? "ok" : ""), kp(o.queue.length, "na fila de espera", o.queue.length ? "warn" : ""), kp(o.projects.filter(p => p.failed).length, "com pendências", o.projects.some(p => p.failed) ? "err" : ""));
   const g = $("ogrid"); g.textContent = "";
+  if (o.espera) { const n = el("div", "note"); n.append(ic("hourglass", "sm"), document.createTextNode(o.espera)); g.appendChild(n); }
   if (!o.projects.length) g.appendChild(emptyBox("folder", "Nenhum projeto ainda. Use Abrir pasta."));
   o.projects.slice().sort((a, b) => (b.running - a.running) || ((b.queued ? 1 : 0) - (a.queued ? 1 : 0))).forEach(p => g.appendChild(projCard(p, o)));
 }

@@ -15,7 +15,7 @@ from autodev.engines import agent, modelmem
 from autodev.engines.groq import groqbrain
 from autodev.knowledge import diagnose, learning
 from autodev.quality import invariants
-from autodev.workflow import blackbox, feedback, handoff, planner, priority, requirements, suggestions, supervisor
+from autodev.workflow import blackbox, budget, feedback, greentree, handoff, hygiene, planner, priority, requirements, suggestions, supervisor
 from autodev.workflow.runner_shared import BudgetExceeded, GIT_ID, PLACEHOLDER  # noqa: F401  (reexportados: `runner.PLACEHOLDER` etc.)
 from autodev.workflow.builder import Builder
 from autodev.workflow.git_ops import GitOps
@@ -122,6 +122,31 @@ class Runner(GitOps, Builder, Research, Goal):
                 (pdir / f).unlink(missing_ok=True)
         return res
 
+    def _base_suite(self, pdir: Path, tid: str) -> Tuple[verify.Suite, str]:
+        """A suíte BASE (antes de a tarefa mexer em qualquer coisa). Se esta árvore, sem nenhuma mudança, já passou inteira com o mesmo comando
+        (a tarefa anterior acabou de provar e o merge ficou idêntico), repete o resultado em vez de gastar minutos de CPU. Devolve (suíte, nota)."""
+        cmd = self.p.cfg["test_cmd"]
+        try:
+            clean = not git(pdir, "status", "--porcelain").strip()
+            tree = git(pdir, "rev-parse", "HEAD^{tree}") if clean else ""
+        except ProjectError:
+            tree = ""
+        hit = greentree.lookup(self.store.dir, tree, cmd)
+        if hit:
+            return verify.Suite(True, 0, hit["total"], hit["passed"], 0, 0.0, "", cmd), f" — reaproveitada: esta árvore já passou inteira em {hit['task']}"
+        return self._full_suite(pdir, tid)[0], ""
+
+    def _remember_green(self, wt: Path, sha: str, merged: str, tid: str, suite: Optional[verify.Suite]) -> None:
+        """Depois do merge: se o que ficou no repositório é EXATAMENTE a árvore que acabou de passar na suíte completa, anota para a próxima tarefa."""
+        if not suite or not suite.ok or suite.slow or not suite.total:
+            return
+        try:
+            tested, now = git(wt, "rev-parse", f"{sha}^{{tree}}"), git(self.p.repo, "rev-parse", f"{merged}^{{tree}}")
+        except ProjectError:
+            return
+        if tested == now:
+            greentree.record(self.store.dir, now, self.p.cfg["test_cmd"], suite.total, suite.passed, tid)
+
     def _full_suite(self, pdir: Path, tid: str) -> Tuple[verify.Suite, Optional[verify.Suite]]:
         """Suíte completa; se falhar, roda mais uma vez antes de culpar alguém. Devolve (resultado, 1ª rodada se o teste era instável)."""
         first = self._suite(pdir)
@@ -161,6 +186,8 @@ class Runner(GitOps, Builder, Research, Goal):
             while True:
                 if not only:
                     self._take_suggestions()           # sugestões que o dono escreveu enquanto isso entram na fila entre uma tarefa e outra
+                    if n % 10 == 0:
+                        self._tidy_queue()
                 reqs = requirements.load(self.p)
                 ready = priority.rank(self.store.tasks(), reqs, only)           # por valor, com motivo (autodev/workflow/priority.py)
                 if not ready or (max_tasks and n >= max_tasks):
@@ -182,6 +209,8 @@ class Runner(GitOps, Builder, Research, Goal):
                 if t["_why"]:
                     self.store.event("task_pick", task=t["id"], pontos=t["_score"], motivos="; ".join(t["_why"])[:300])
                     self.log(f"  ↳ próxima {t['id']}: " + "; ".join(t["_why"][:3]))
+                if not only and self._presplit(t):
+                    continue                           # a triagem dividiu a tarefa antes de gastar outra tentativa: a fila se reordena
                 ok = self.run_task(t["id"])
                 if self._red:                                  # adiada: não foi tentada, não conta como falha
                     if self._stuck or only:
@@ -264,6 +293,27 @@ class Runner(GitOps, Builder, Research, Goal):
         finally:
             self._cleanup(tid)
 
+    def _presplit(self, t: Dict[str, Any]) -> bool:
+        """Tarefa que já estourou o tempo (ou falhou) várias vezes é DIVIDIDA pela triagem ANTES de gastar mais uma tentativa de 15 min. Uma vez por tarefa."""
+        if t.get("dividida") or t.get("kind") == "research" or t.get("repair_base"):
+            return False
+        h = budget.history(self.store, t["id"])
+        if budget.verdict(h) != "dividir":
+            return False
+        self.store.update(t["id"], dividida=True)
+        self.store.set_active(task=t["id"], title=t["title"], phase="dividindo a tarefa", attempt=0)
+        self.log(f"  ✂ {t['id']} já falhou {h['falhas']}x ({h['tempo']} por tempo): a triagem divide antes de tentar de novo")
+        analysis, errs = planner.triage(self.p, self.store, agent, self.store.get(t["id"]), "A tarefa NÃO foi tentada de novo agora: o histórico abaixo pede para dividir.\n\n" + budget.hint(h))
+        self.store.event("pre_divisao", task=t["id"], ok=not errs, analise=analysis[:200])
+        self.store.set_active()
+        return not errs
+
+    def _tidy_queue(self) -> None:
+        """Tarefas pendentes que pedem a mesma coisa viram uma só (feedback repetido enchia a fila)."""
+        dropped = hygiene.merge_similar(self.store)
+        if dropped:
+            self.log(f"  ⌫ fila enxuta: {len(dropped)} tarefa(s) repetida(s) descartada(s) ({', '.join(a for a, _ in dropped[:6])})")
+
     def _postpone(self, t: Dict[str, Any]) -> bool:
         """Suíte vermelha ANTES da tarefa: ela nem foi tentada. Volta para a fila (sem triagem, lição nem tentativa) e o conserto passa na frente."""
         tid = t["id"]
@@ -315,10 +365,17 @@ class Runner(GitOps, Builder, Research, Goal):
         self.store.event("task_failed", task=tid, reason=reason[:300])
         self.store.add_lesson(f"{tid} ({t['title']}) falhou: {reason[:200]}", t.get("files"))
         cur = self.store.update(tid, status=FAILED, error=reason[:800])
-        if cur.get("replans", 0) < 2:
+        h = budget.history(self.store, tid)
+        state = budget.verdict(h)
+        if state == "parar":                                # disjuntor: a mesma tarefa já falhou demais, mais uma triagem só queimaria modelo
+            self.store.update(tid, status="dropped", error=f"disjuntor: {h['falhas']} falhas ({h['tempo']} por tempo, {h['bloqueios']} bloqueios); o requisito volta ao planejador. Último: {reason[:300]}")
+            self.store.event("disjuntor", task=tid, falhas=h["falhas"], tempo=h["tempo"], bloqueios=h["bloqueios"])
+            self.log(f"  ⛔ disjuntor: {tid} falhou {h['falhas']}x; encerrada (o requisito volta ao planejamento)")
+            return False
+        if cur.get("replans", 0) < 2 or (state == "dividir" and cur.get("replans", 0) < 4):
             self.log("  ↺ triagem: o modelo forte vai reavaliar o plano…")
             self.store.set_active(task=tid, title=t["title"], phase="triagem", attempt=0)
-            analysis, errs = planner.triage(self.p, self.store, agent, cur, reason)
+            analysis, errs = planner.triage(self.p, self.store, agent, cur, reason + (f"\n\n# HISTÓRICO DESTA TAREFA\n{budget.hint(h)}" if state != "ok" else ""))
             if not errs:
                 self.log(f"  ↺ plano ajustado: {analysis[:160]}")
             else:
@@ -379,6 +436,7 @@ class Runner(GitOps, Builder, Research, Goal):
             git(self.p.repo, "merge", "--abort", check=False)
             raise ProjectError(f"merge falhou (arquivos locais conflitantes?): {e}")
         merged = self.p.head()
+        self._remember_green(wt, sha, merged, tid, info["suites"].get("suíte completa"))
         self.store.update(tid, status=DONE, commit=merged, evidence=str(ev), error=None)
         self.store.event("task_done", task=tid, commit=merged, model=info["model"], attempt=info["attempt"],
                          tests=info["suites"].get("suíte completa").line())

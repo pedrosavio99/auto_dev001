@@ -11,6 +11,7 @@ import threading
 from pathlib import Path
 from typing import Optional
 
+from autodev import paths
 from autodev.core import verify
 
 CONFIG_NAME = "autodev.json"
@@ -36,8 +37,7 @@ DEFAULTS = {
 
 
 def home() -> Path:
-    import os
-    return Path(os.environ.get("AUTODEV_HOME") or Path.home() / ".autodev")
+    return paths.home()
 
 
 def register(directory: Path) -> None:

@@ -15,8 +15,8 @@ from autodev.engines.deepseek import deepseekkeys
 from autodev.engines.groq import groqbrain
 from autodev.engines.openrouter import orkeys
 from autodev.knowledge.context import build_pack
-from autodev.quality import modular, oldtest, uiquality, uxtasks
-from autodev.workflow import feedback
+from autodev.quality import impacted, modular, oldtest, uiquality, uxtasks
+from autodev.workflow import budget, feedback
 
 ENV_FAIL = "AMBIENTE:"          # começo do problema quando o runner falha sem nenhum teste falhar: não é culpa do modelo
 IMPORT_LINE = re.compile(r"^\s*(?:import\b|from\b|(?:const|let|var)\b.*\brequire\()")   # acrescentar um caso pode mexer nos imports
@@ -44,6 +44,13 @@ class Builder:
                 self.log(f"  ◆ memória de acertos: {w}")
         except OSError:
             pass
+        if key == "build":                        # tarefa que já falhou várias vezes: o motor forte assume (dentro do teto), em vez de repetir o barato
+            state = budget.verdict(budget.history(self.store, task["id"]))
+            strong = claudemotor._name("medium") if state != "ok" and claudemotor.usable("builder")[0] else ""
+            if strong and ladder[:1] != [strong]:
+                ladder = budget.escalate(ladder, state, strong)
+                self.log(f"  ◆ disjuntor: {task['id']} já falhou {budget.history(self.store, task['id'])['falhas']}x; {agent.shown(strong)} assume")
+                self.store.event("disjuntor_escalou", task=task["id"], estado=state)
         return ladder
 
     def _prompts(self, t: Dict[str, Any], wt: Path, pdir: Path) -> Tuple[str, str]:
@@ -87,8 +94,8 @@ class Builder:
         tid, tf = t["id"], t["test_file"]
         tester_p, builder_p = self._prompts(t, wt, pdir)
         self.store.set_active(task=tid, title=t["title"], phase="suíte base", attempt=0)
-        base, _ = self._full_suite(pdir, tid)
-        self.store.event("suite_base", task=tid, line=base.line())
+        base, note = self._base_suite(pdir, tid)
+        self.store.event("suite_base", task=tid, line=base.line() + note)
         if base.slow:
             return False, verify.slow_reason(base)
         if not base.ok:
@@ -145,6 +152,12 @@ class Builder:
                 return False, f"não foi possível obter um teste válido: {fb}"
         tester_sha = self._commit(wt, f"test({tid}): {t['title']}")
         released = False                         # teste antigo que contradiz o spec: o testador ajusta o valor uma vez por tarefa
+        clash = testcheck.clash_with_old((pdir / t["test_file"]).read_text(errors="ignore"), before)
+        if clash:                                # já sabemos que o teste novo briga com uma linha antiga: ajusta agora, em vez de esperar o construtor parar
+            updated = self._release_old_asserts(t, wt, pdir, tester_sha, clash)
+            self.store.event("conflito_antigo", task=tid, resolvido=bool(updated), motivo=clash[:200])
+            if updated:
+                released, tester_sha = True, updated
 
         # --- 2) BUILDER: ciclos com escalonamento de modelo ---
         bmodels, apm = self._models("build", t), self.p.cfg["attempts_per_model"]
@@ -289,6 +302,10 @@ class Builder:
         why = testcheck.brittle(tfile.read_text(errors="ignore")) if strict else None
         if why:
             return f"o teste é frágil: {why}", True, None
+        impossible = testcheck.contradiction(tfile.read_text(errors="ignore"), before)  # sempre: teste impossível só queima o construtor
+        if impossible:
+            self.store.event("teste_contraditorio", task=t["id"], motivo=impossible[:300])
+            return impossible, True, None
         red = self._suite(pdir, t["test_file"])
         if red.ok and not red.total:
             return (f"o sistema não contou NENHUM caso em {t['test_file']} (comando: {red.cmd}). Escreva os casos de um jeito que esse comando execute "
@@ -318,7 +335,12 @@ class Builder:
             return f"{ENV_FAIL} o runner falhou sem nenhum teste falhar ({one.line()}):\n{verify.trim_failure(one.output)}", one.line(), {}
         if not one.ok:
             return f"O teste da tarefa ainda falha ({one.line()}):\n{verify.trim_failure(one.output)}", one.line(), {}
+        self._impacted_flaky = None
+        broke = self._impacted_first(t, wt, pdir, ref)
+        if broke:
+            return broke, "", {}
         full, flaky = self._full_suite(pdir, t["id"])
+        flaky = flaky or self._impacted_flaky
         if full.slow:
             return verify.slow_reason(full), "", {}
         if verify.env_broken(full):
@@ -339,6 +361,31 @@ class Builder:
             self._passed = (key, suites)
         return "", "", suites
 
+    def _impacted_first(self, t: Dict[str, Any], wt: Path, pdir: Path, ref: str) -> str:
+        """Roda ANTES da suíte inteira os testes que citam o que a tarefa mudou: regressão aparece em segundos, não depois de minutos de CPU."""
+        rel = self.p.rel.as_posix().strip(".") if str(self.p.rel) not in ("", ".") else ""
+        names = set(git(wt, "diff", "--name-only", ref, check=False).splitlines()) | set(git(wt, "ls-files", "--others", "--exclude-standard", check=False).splitlines())
+        changed = [n[len(rel) + 1:] if rel and n.startswith(rel + "/") else n for n in sorted(names)]
+        texts: Dict[str, str] = {}
+        for d in self.p.cfg["test_dirs"]:
+            for f in sorted((pdir / d).rglob("*"))[:400] if (pdir / d).is_dir() else []:
+                if f.is_file() and f.suffix in (".js", ".mjs", ".cjs", ".py", ".ts") and f.stat().st_size < 400_000:
+                    texts[f.relative_to(pdir).as_posix()] = f.read_text(errors="ignore")
+        pick = impacted.select(changed, texts, own=t["test_file"])
+        for n, f in enumerate(pick):
+            r = self._suite(pdir, f)
+            if r.ok or verify.env_broken(r) or r.slow:
+                continue
+            if self._suite(pdir, f).ok:                                      # falhou e passou sem mudança: instável (registrado como na suíte completa)
+                self.store.event("suite_instavel", task=t["id"], testes=f"{f} (teste afetado)")
+                self._impacted_flaky = r
+                continue
+            self.store.event("teste_afetado", task=t["id"], arquivos=len(pick), rodados=n + 1, quebrou=f)
+            return f"O teste da tarefa passa mas QUEBROU um teste que usa o que você mudou ({f}: {r.line()}):\n{verify.trim_failure(r.output)}"
+        if pick:
+            self.store.event("teste_afetado", task=t["id"], arquivos=len(pick), rodados=len(pick), quebrou="")
+        return ""
+
     def _size_changes(self, wt: Path, ref: str):
         """(arquivo, linhas antes, linhas agora) do que a tarefa mudou, para a catraca de tamanho."""
         names = set(git(wt, "diff", "--name-only", ref, check=False).splitlines())
@@ -355,8 +402,8 @@ class Builder:
 
     def _repair(self, t: Dict[str, Any], wt: Path) -> Tuple[bool, str]:
         pdir, tid = wt / self.p.rel, t["id"]
-        base, _ = self._full_suite(pdir, tid)
-        self.store.event("suite_base", task=tid, line=base.line())
+        base, note = self._base_suite(pdir, tid)
+        self.store.event("suite_base", task=tid, line=base.line() + note)
         if base.ok:
             return True, None
         if base.slow:

@@ -24,6 +24,8 @@ MIN_SAMPLES = 6                  # amostra mínima na fase para reordenar por cu
 K = 4                            # força do prior (equivale a K tentativas imaginárias)
 TASK_FAILS = 2                   # falhas sem nenhum acerto na tarefa: o modelo vai para o fim da escada
 PRIOR = {"flash": (0.55, 0.04), "pro": (0.75, 0.15)}       # (chance de acerto, US$ por tentativa) antes de haver medida
+RETIRE_MIN = 20                  # vereditos na fase (janela de 30) para poder aposentar um degrau...
+RETIRE_RATE = 0.15               # ...que acerta menos que isto (medido em 7 dias: nemotron e gpt-oss ficaram em 0 a 12%)
 TASKS_KEPT = 400
 DECISIONS_KEPT = 25
 
@@ -156,10 +158,21 @@ def arrange(ladder: List[str], ident: Callable[[str], str], phase: str, task: Op
     for m in ladder:
         seen.setdefault(ident(m), m)
     items = list(seen.items())                                  # [(identidade, degrau configurado)], na ordem original
-    if len(items) < 2:
-        return [m for _, m in items], []
-    tdata = (d.get("t", {}).get(task or "", {}) or {})
+    retired = []
+    for idm, _ in items:
+        last = _phase(d, idm, phase).get("last", [])
+        if len(last) >= RETIRE_MIN and sum(last) / len(last) < RETIRE_RATE:
+            retired.append((idm, sum(last), len(last)))
+    gone = {r[0] for r in retired}
     reasons: List[str] = []
+    if retired and len(retired) < len(items):                   # se TODOS vão mal, a escada fica como está (não há de onde tirar acerto)
+        items = [im for im in items if im[0] not in gone]
+        reasons += [f"{idm} aposentado em {phase}: {ok}/{n} acertos nos últimos vereditos" for idm, ok, n in retired]
+    if len(items) < 2:
+        if reasons:
+            groqkeys._state_update(lambda dd: [_decide(dd, f"{task or '?'} · {r}", now) for r in reasons], file())
+        return [m for _, m in items], reasons
+    tdata = (d.get("t", {}).get(task or "", {}) or {})
 
     def rank(idm: str) -> int:
         t = tdata.get(idm) or {}

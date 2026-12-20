@@ -22,7 +22,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from autodev.core import editing, verify
+from autodev.core import editing, heavy, verify
 from autodev.engines import base
 from autodev.engines.groq import groqbrain, groqkeys
 
@@ -35,6 +35,8 @@ READ_LINES = 400               # read_file sem offset/limit devolve no máximo i
 OUT_CAP = 8192                 # tokens de saída por chamada (fatia a saída: arquivos grandes são escritos em partes)
 CMD_TIMEOUT = 300
 MAX_GATE = 3                   # quantas vezes o "terminei" pode voltar para o modelo com o erro que o sistema mediu
+NOEDIT_AT = 0.55               # construtor que passou desta fração do prazo sem editar NENHUM arquivo é cortado (medido: 14 de 67 estouros não tinham edição alguma)
+NOEDIT_STEPS = 3               # ...mas só depois de ao menos estes passos (chamadas ao modelo)
 STALL_CYCLES = 5               # ciclos seguidos de editar+testar sem passar nenhum teste a mais (depois da 1ª rodada) encerram a chamada
 STEP_WRAP = 5                  # faltando estes passos para MAX_STEPS, o modelo é mandado entregar o resultado
 CYCLE_WARN = 3                 # a mesma chamada com a mesma saída pela 3ª vez sem editar nada (mesmo alternando A, B, A...): o modelo é avisado
@@ -77,12 +79,23 @@ def _clip(s: str, n: int = TOOL_OUT) -> str:
     return s if len(s) <= n else s[:n // 2] + f"\n…[{len(s) - n} caracteres omitidos]…\n" + s[-n // 2:]
 
 
+HEAVY_CMD = re.compile(r"\b(pytest|unittest|node\s+--test|npm\s+(run\s+)?test|jest|vitest|mocha|playwright|autodev\s+ui)\b")
+
+
 def _run_command(cwd: Path, command: str, bg: Optional[List[int]] = None) -> str:
+    """Comando de teste ou de navegador espera uma vaga de trabalho pesado (vários projetos rodando não derrubam a máquina); `ls`/`cat` passam direto."""
+    if HEAVY_CMD.search(command):
+        with heavy.slot("teste do modelo"):
+            return _run_command_now(cwd, command, bg, heavy.child_env(verify.test_env()))
+    return _run_command_now(cwd, command, bg, verify.test_env())
+
+
+def _run_command_now(cwd: Path, command: str, bg: Optional[List[int]], env: Dict[str, str]) -> str:
     """A saída vai para ARQUIVO e só o shell é esperado: um servidor posto em segundo plano não segura mais a chamada até o tempo limite.
     `bg` guarda o grupo de processos para matar o que sobrar no fim da chamada do agente (sem `bg`, mata na hora)."""
     with tempfile.TemporaryFile() as f:
         p = subprocess.Popen(["bash", "-c", command], cwd=str(cwd), stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, start_new_session=True,
-                             env=verify.test_env())           # o mesmo ambiente dos testes do sistema: o que passa para ele passa para o modelo
+                             env=env)                         # o mesmo ambiente dos testes do sistema: o que passa para ele passa para o modelo
         with base._LOCK:
             base._ACTIVE.append(p)
         late = ""
@@ -130,6 +143,33 @@ def _page(lines: List[str], off: int, limit: int) -> str:
     if len(shown) < len(want) or (not limit and len(lines) > READ_LINES):
         text += f"\n[arquivo com {len(lines)} linhas; mostrei {off + 1}-{end}. Para continuar use offset={end}, ou grep para achar o trecho]"
     return text
+
+
+REREAD_NOTE = "(sem mudanças desde a sua leitura anterior deste mesmo trecho, que continua acima na conversa: use aquele texto, não leia de novo)"
+
+
+def _read_stamp(cwd: Path, a: Dict[str, Any]) -> Optional[tuple]:
+    """(chave do trecho, carimbo do arquivo) de um read_file, ou None se não der para saber."""
+    try:
+        f = _safe(cwd, a.get("path", ""))
+        st = f.stat()
+        return (str(f), int(a.get("offset") or 0), int(a.get("limit") or 0)), (st.st_mtime_ns, st.st_size)
+    except Exception:
+        return None
+
+
+def _read_tool(cwd: Path, a: Dict[str, Any], reads: Dict[Any, Any], n: int, bg: List[int]) -> tuple:
+    """read_file que não repete o texto: o MESMO trecho de um arquivo que não mudou, ainda visível na conversa (as 10 últimas saídas nunca são
+    mascaradas), devolve um aviso curto (cada repetição custava o arquivo inteiro de novo no contexto). Devolve (saída, saída real para o vigia de ciclo):
+    para o vigia a leitura repetida é a MESMA chamada com a MESMA saída de antes."""
+    k = _read_stamp(cwd, a)
+    before = reads.get(k[0]) if k else None
+    if before and before[0] == k[1] and n - before[1] < KEEP_OBS:
+        return REREAD_NOTE, before[2]
+    out = run_tool(cwd, "read_file", a, bg)
+    if k:
+        reads[k[0]] = (k[1], n, out)
+    return out, out
 
 
 def run_tool(cwd: Path, name: str, a: Dict[str, Any], bg: Optional[List[int]] = None) -> str:
@@ -331,6 +371,9 @@ def _loop(prompt: str, cwd: Path, name: str, timeout: int, on_event: Optional[Ca
     wrapped = False
     seen: Dict[Any, int] = {}                              # vigia de ciclo: chamada+saída -> vezes desde a última edição
     warned = False
+    edited_any = False                                     # algum arquivo foi escrito nesta chamada?
+    reads: Dict[Any, Any] = {}                             # leitura de arquivo já feita: (arquivo, offset, limit) -> (carimbo do arquivo, nº da chamada)
+    phase = base.get_context().get("phase")
     edited, stall, best = False, 0, None                   # vigia de progresso: editou desde o último teste? ciclos sem melhora, melhor (passaram, falharam)
     gate, gated = base.get_context().get("gate"), 0        # o runner confere o "terminei" por código (testes), na mesma conversa
     rfield = "reasoning_content" if keep_reasoning is True else (keep_reasoning or "")
@@ -345,6 +388,10 @@ def _loop(prompt: str, cwd: Path, name: str, timeout: int, on_event: Optional[Ca
     for step in range(MAX_STEPS):
         if time.time() > deadline:
             return done(False, error=f"timeout de {timeout}s")
+        if phase == "builder" and not edited_any and step >= NOEDIT_STEPS and time.time() > t0 + NOEDIT_AT * timeout:
+            err = f"sem progresso: nenhuma edição em {int(time.time() - t0)}s ({int(NOEDIT_AT * 100)}% do prazo): o modelo só investigou; o próximo degrau assume"
+            emit({"tipo": "erro", "resumo": err})
+            return done(False, error=err)
         if budget and cost >= HARD_BUDGET * budget:
             emit({"tipo": "erro", "resumo": f"orçamento da chamada estourado (US$ {cost:.3f} de US$ {budget:.2f}): cortei para não gastar mais"})
             return done(False, error=f"orçamento da chamada esgotado (US$ {cost:.3f} de US$ {budget:.2f})")
@@ -436,13 +483,15 @@ def _loop(prompt: str, cwd: Path, name: str, timeout: int, on_event: Optional[Ca
                 tools += 1
                 emit({"tipo": "ferramenta", "ferramenta": tname, "resumo": _target(tname, args), "estado": "rodando"})
                 t1 = time.time()
-                out = run_tool(cwd, tname, args, bg)
+                out, sigout = _read_tool(cwd, args, reads, tools, bg) if tname == "read_file" else (None, None)
+                if out is None:
+                    out = sigout = run_tool(cwd, tname, args, bg)
                 emit({"tipo": "ferramenta", "ferramenta": tname, "resumo": _target(tname, args)[:200], "estado": "feito",
                       "saida": out[:700], "seg": round(time.time() - t1, 1)})
                 if tname in ("write_file", "edit_file") and not out.startswith("ERRO"):
                     seen.clear()                            # mudou arquivo: repetir a leitura ou o teste agora é legítimo
                 else:
-                    sig = (tname, json.dumps(args, sort_keys=True, ensure_ascii=False), out)
+                    sig = (tname, json.dumps(args, sort_keys=True, ensure_ascii=False), sigout)
                     seen[sig] = n = seen.get(sig, 0) + 1
                     if n >= base.LOOP_LIMIT:
                         err = f"laço detectado: {n}x o mesmo comando com a mesma saída, sem editar nada no meio ({_target(tname, args)[:90]})"
@@ -452,7 +501,8 @@ def _loop(prompt: str, cwd: Path, name: str, timeout: int, on_event: Optional[Ca
                         warned = nudge = True
                         emit({"tipo": "cota", "resumo": f"repetição: {n}x a mesma chamada com a mesma saída ({_target(tname, args)[:90]}); avisei o modelo"})
                 if tname in ("write_file", "edit_file") and not out.startswith("ERRO"):
-                    edited = True
+                    edited = edited_any = True
+                    reads.clear()
                 elif tname == "run_command" and (tc := test_counts(out)):
                     better = best is None or tc[1] < best[1] or tc[0] > best[0]
                     best = (max(tc[0], best[0]), min(tc[1], best[1])) if best else tc

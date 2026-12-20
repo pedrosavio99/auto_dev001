@@ -4,11 +4,11 @@
 /* ---------- navegação entre telas ---------- */
 function setView(v, quiet){
   view = v; localStorage.setItem("view", v);
-  $("viewProj").hidden = v !== "proj"; $("viewOrch").hidden = v !== "orch"; $("viewFlow").hidden = v !== "flow";
-  $("navProj").classList.toggle("on", v === "proj"); $("navOrch").classList.toggle("on", v === "orch"); $("navFlow").classList.toggle("on", v === "flow");
-  if (quiet) return; if (v === "orch") pollOrch(); else if (v === "flow") pollFlow(true); else { poll(); pollTL(); }
+  $("viewProj").hidden = v !== "proj"; $("viewOrch").hidden = v !== "orch"; $("viewFlow").hidden = v !== "flow"; $("viewBoard").hidden = v !== "board";
+  $("navProj").classList.toggle("on", v === "proj"); $("navOrch").classList.toggle("on", v === "orch"); $("navFlow").classList.toggle("on", v === "flow"); $("navBoard").classList.toggle("on", v === "board");
+  if (quiet) return; if (v === "orch") pollOrch(); else if (v === "flow") pollFlow(true); else if (v === "board") pollBoard(); else { poll(); pollTL(); }
 }
-$("navProj").onclick = () => setView("proj"); $("navOrch").onclick = () => setView("orch"); $("navFlow").onclick = () => setView("flow");
+$("navProj").onclick = () => setView("proj"); $("navOrch").onclick = () => setView("orch"); $("navFlow").onclick = () => setView("flow"); $("navBoard").onclick = () => setView("board");
 const PANE_INFO = {pv: ["Resumo", "Como o projeto está agora"], pt: ["Tarefas", "Os pedaços de trabalho, feitos um por vez"], pr: ["Requisitos", "O que o produto precisa fazer; só conta com prova"],
   ps: ["Sugestões", "O que você pediu pela caixa de baixo"], pm: ["Memória", "Decisões e regras lembradas em toda tarefa"]};
 function openPane(name){

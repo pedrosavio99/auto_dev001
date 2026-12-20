@@ -20,6 +20,35 @@ BRITTLE = (
 )
 
 
+# afirmação de igualdade de uma CONSTANTE (NOME_EM_CAIXA_ALTA) com um valor literal; chamada de função e campo de objeto mudam com o tempo, constante não
+CONST_EQ = re.compile(r"""(?:assert(?:\.(?:strictEqual|equal|deepStrictEqual|deepEqual))?\s*\(\s*|(?:self\.)?assert(?:Equal|Is)\s*\(\s*|assert\s+)"""
+                      r"""([A-Z][A-Z0-9_]{2,})\s*(?:,|==)\s*("[^"\n]*"|'[^'\n]*'|-?\d[\d_.]*)""")
+
+
+def contradiction(src: str, old: str = "") -> Optional[str]:
+    """Motivo, se o teste afirma que a MESMA constante vale dois valores diferentes (nenhum código satisfaz os dois). Só constantes: na dúvida, passa.
+    `old`: o que já existia no arquivo; as linhas antigas não entram (conflito com elas é `clash_with_old`)."""
+    seen: Dict[str, tuple] = {}
+    legacy = {x.strip() for x in old.splitlines() if x.strip()}
+    for n, line in enumerate(src.splitlines(), 1):
+        if line.lstrip().startswith(("//", "#", "*")) or line.strip() in legacy:
+            continue
+        for name, value in CONST_EQ.findall(line):
+            value = value.replace("_", "").strip("\"'")
+            if name in seen and seen[name][0] != value:
+                return (f"o teste se contradiz: afirma que `{name}` vale `{seen[name][0]}` (linha {seen[name][1]}) e `{value}` (linha {n}). "
+                        f"Nenhum código satisfaz os dois; deixe uma só afirmação por constante.")
+            seen.setdefault(name, (value, n))
+    return None
+
+
+def clash_with_old(src: str, old: str) -> Optional[str]:
+    """O teste NOVO afirma outro valor para uma constante que um teste ANTIGO já afirmava: quem decide é o spec (o testador ajusta o valor antigo)."""
+    if not old.strip() or contradiction(old) or contradiction(src, old):
+        return None
+    return contradiction(src)
+
+
 def brittle(src: str) -> Optional[str]:
     """Motivo, se o teste usa um padrão que quebra com mudança alheia. Só padrões inequívocos: na dúvida, passa."""
     code = "\n".join(ln for ln in src.splitlines() if not ln.lstrip().startswith(("//", "#", "*")))

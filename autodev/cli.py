@@ -22,7 +22,7 @@ from autodev.workflow.runner import Runner
 ICON = {"pending": "·", "running": "▶", "done": "✓", "failed": "✗", "dropped": "⊘"}
 COLOR = {"pending": "\033[33m", "running": "\033[34m", "done": "\033[32m", "failed": "\033[31m", "dropped": "\033[90m"}
 R = "\033[0m"
-KNOWN = {"app", "play", "map", "flow", "observe", "shims", "ui", "release", "memory", "bundle", "feedback", "report", "check", "init", "plan", "run", "do", "study", "status", "dashboard", "tasks", "verify", "retry", "drop", "use", "-h", "--help"}
+KNOWN = {"app", "play", "map", "cpu", "flow", "observe", "shims", "ui", "release", "memory", "bundle", "feedback", "report", "check", "init", "plan", "run", "do", "study", "status", "dashboard", "tasks", "verify", "retry", "drop", "use", "-h", "--help"}
 
 
 def render_status(p: Project, store: Store, events: int = 8) -> str:
@@ -148,6 +148,19 @@ def cmd_shims(a):
     print(f"{len(have)} ponteiro(s) de caminho antigo presente(s): {', '.join(have) or '-'}"); return 0
 
 
+def cmd_cpu(a):
+    from autodev.workflow import resources
+    if a.watch:                                                   # sem o app aberto: olha por conta própria durante N segundos
+        s = resources.Sampler(resources.discover_roots, interval=min(5.0, a.watch))
+        end = time.time() + a.watch
+        while time.time() < end:
+            s.sample(); time.sleep(s.interval)
+        s.sample()
+    r = resources.summary(resources.log_file(), a.min)
+    print(json.dumps(r, ensure_ascii=False, indent=1) if a.json else resources.render_summary(r) + f"\n\n(registro bruto: {resources.log_file()})")
+    return 0
+
+
 def cmd_flow(a):
     """Mapa do fluxo de tokens de todos os projetos: etapa por etapa, entrega x desperdício e por quê (o mesmo da tela Fluxo de tokens)."""
     from autodev.core.project import known_projects
@@ -201,8 +214,10 @@ def cmd_map(a):
 
 def cmd_app(a):
     from autodev.app.server import serve
+    from autodev.app import terminal
+    mode, open_browser = terminal.modo(sys.stdout.isatty(), a.browser, a.no_browser)
     kw = {"root": Path(a.root).resolve()} if a.root else {}
-    serve(port=a.port, open_browser=not a.no_browser, auto=not a.no_auto, **kw)
+    serve(port=a.port, open_browser=open_browser, auto=not a.no_auto, show_terminal=(mode == "terminal"), **kw)
 
 
 def cmd_report(p, a):
@@ -345,7 +360,7 @@ def main(argv=None):
     s = sub.add_parser("dashboard", help="painel ao vivo"); s.add_argument("--interval", type=int, default=2)
     sub.add_parser("tasks", help="lista tarefas")
     s = sub.add_parser("app", help="abre o aplicativo (painel ao vivo, 1 clique)"); s.add_argument("--port", type=int, default=0, help="0 = automática")
-    s.add_argument("--no-browser", action="store_true"); s.add_argument("--no-auto", action="store_true", help="não retoma o trabalho sozinho ao abrir")
+    s.add_argument("--no-browser", action="store_true", help="nunca abre o navegador"); s.add_argument("--browser", action="store_true", help="abre o navegador também quando roda de um terminal (do terminal o padrão é mostrar o painel aqui)"); s.add_argument("--no-auto", action="store_true", help="não retoma o trabalho sozinho ao abrir")
     s.add_argument("--root", default=None, help="raiz com a pasta projetos/ (padrão: a deste AutoDev)")
     s = sub.add_parser("play", help="sobe o PRODUTO de cada projeto (testar tudo de uma vez); sem nome = todos")
     s.add_argument("names", nargs="*"); s.add_argument("--list", action="store_true", help="só lista quem tem produto para abrir"); s.add_argument("--no-browser", action="store_true")
@@ -354,6 +369,7 @@ def main(argv=None):
     s = sub.add_parser("bundle", help="gera a CAIXA-PRETA (.zip com tudo para diagnóstico)"); s.add_argument("--reason", default="manual")
     s = sub.add_parser("report", help="relatório de diagnóstico (eventos + transcrições) para o mantenedor"); s.add_argument("--print", action="store_true")
     s = sub.add_parser("shims", help="ponteiros transitórios dos caminhos antigos (--write / --remove)"); s.add_argument("--write", action="store_true"); s.add_argument("--remove", action="store_true")
+    s = sub.add_parser("cpu", help="onde a CPU da máquina está indo: por projeto e tipo (laço, testes, navegador), filas de vaga pesada"); s.add_argument("--min", type=float, default=10, help="janela em minutos (padrão 10)"); s.add_argument("--watch", type=float, default=0, help="olha por N segundos antes de resumir (use com o app fechado)"); s.add_argument("--json", action="store_true")
     s = sub.add_parser("flow", help="mapa do fluxo de tokens de todos os projetos (etapas, entrega x desperdício, causas)"); s.add_argument("--days", type=float, default=0, help="só os últimos N dias (padrão: tudo)"); s.add_argument("--json", action="store_true")
     s = sub.add_parser("observe", help="por dentro de um projeto: etapa da tarefa, espera por motor e logs em português"); s.add_argument("project", nargs="?", default=""); s.add_argument("task", nargs="?", default="")
     s = sub.add_parser("map", help="mapa do código (cada pasta e módulo numa linha, das docstrings)"); s.add_argument("--write", action="store_true", help="atualiza o bloco do ARCHITECTURE.md")
@@ -395,6 +411,8 @@ def main(argv=None):
             return cmd_release(a)
         if a.cmd == "map":
             return cmd_map(a)
+        if a.cmd == "cpu":
+            return cmd_cpu(a)
         if a.cmd == "flow":
             return cmd_flow(a)
         if a.cmd == "observe":

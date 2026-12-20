@@ -10,7 +10,7 @@ Name=AutoDev
 Comment=Laço autônomo de desenvolvimento
 Exec=bash "$HERE/bin/autodev-app"
 Icon=$HERE/autodev/app/icon.svg
-Terminal=false
+Terminal=true
 Categories=Development;
 DESK
 chmod +x "$APPS/autodev.desktop"

@@ -15,7 +15,7 @@ from autodev.core.store import Store
 from autodev.engines import credits, keyvault, pings, runopts, usage
 from autodev.knowledge import memory
 from autodev.workflow import blackbox
-from autodev.app import common
+from autodev.app import common, throttle
 from autodev.app.common import UI, UI_DIR, WIDGET
 from autodev.app.harness import Harness
 from autodev.app.reopen import reopen_allowed, STARTED
@@ -89,16 +89,18 @@ def make_handler(h: Harness):
                 if method == "GET" and path == "/api/ping":
                     return self._json({"autodev": True, "pid": os.getpid(), "started": STARTED})
                 if method == "GET" and path == "/api/projects":
-                    out = []
-                    for name, d in h.projects().items():
-                        try:
-                            p = Project(d); s = Store(p.state_dir, p.name)
-                            out.append({"name": name, "dir": str(d), "counts": s.counts(), "running": h.runner(p)["running"]})
-                        except ProjectError as e:
-                            out.append({"name": name, "dir": str(d), "erro": str(e)})
-                    return self._json(out)
+                    def listing():
+                        out = []
+                        for name, d in h.projects().items():
+                            try:
+                                p = Project(d); s = Store(p.state_dir, p.name)
+                                out.append({"name": name, "dir": str(d), "counts": s.counts(), "running": h.runner(p)["running"]})
+                            except ProjectError as e:
+                                out.append({"name": name, "dir": str(d), "erro": str(e)})
+                        return out
+                    return self._json(h.memo.get("projects", listing))
                 if method == "GET" and path == "/api/state":
-                    return self._json_if_changed(h.state(q["p"]), volatile="now")
+                    return self._json_if_changed(h.memo.get(("state", q["p"]), lambda: h.state(q["p"]), lambda: throttle.folder_stamp(h.project(q["p"]).state_dir)), volatile="now")
                 if method == "GET" and path in ("/api/live", "/api/events", "/api/runlog"):
                     p = h.project(q["p"]); s = Store(p.state_dir, p.name)
                     f = {"/api/live": s.live_file, "/api/events": s.events_file, "/api/runlog": p.state_dir / "runner.log"}[path]
@@ -107,7 +109,7 @@ def make_handler(h: Harness):
                         return self._json({"text": text, "offset": off})
                     return self._json({"lines": [json.loads(l) for l in text.splitlines() if l.strip().startswith("{")], "offset": off})
                 if method == "GET" and path == "/api/timeline":
-                    return self._json(h.timeline(q["p"], float(q.get("since", 0))))
+                    return self._json(h.memo.get(("timeline", q["p"], q.get("since", "0")), lambda: h.timeline(q["p"], float(q.get("since", 0))), lambda: throttle.folder_stamp(h.project(q["p"]).state_dir), lo=0.4))
                 if method == "GET" and path == "/api/fs":
                     return self._json(h.fs(q.get("path", "")))
                 if method == "POST" and path == "/api/product/start":
@@ -171,10 +173,13 @@ def make_handler(h: Harness):
                     return self._json({"ok": True, **h.usage()})
                 if method == "GET" and path == "/api/flow":
                     return self._json(h.flow(float(q.get("dias", 0) or 0), float(q.get("agora", 0) or 0)))
+                if method == "GET" and path == "/api/board":
+                    name, days = q.get("p", ""), float(q.get("dias", 7) or 0)
+                    return self._json_if_changed(h.memo.get(("board", name, days), lambda: h.board(name, days), lo=2.0), volatile="now")
                 if method == "GET" and path == "/api/observe":
                     return self._json_if_changed(h.observe(q["p"], q.get("task", "")), volatile="now")
                 if method == "GET" and path == "/api/overview":
-                    return self._json(h.orch.overview())
+                    return self._json(h.memo.get("overview", lambda: h.orch.overview()))
                 if method == "POST" and path == "/api/orch/start":
                     return self._json(h.orch.start_now(self._body()["p"]))
                 if method == "POST" and path == "/api/orch/enqueue":
@@ -225,5 +230,9 @@ def make_handler(h: Harness):
             self._handle("GET")
 
         def do_POST(self):
-            self._handle("POST")
+            h.memo.clear()                 # toda ação do dono vale na hora: a próxima pergunta da tela recalcula
+            try:
+                self._handle("POST")
+            finally:
+                h.memo.clear()
     return H

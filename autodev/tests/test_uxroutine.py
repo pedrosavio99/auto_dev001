@@ -223,7 +223,11 @@ class Rotina(unittest.TestCase):
             self.assertFalse(uxtasks.due(p, st))
             for i in range(uxtasks.EVERY):
                 st.add({"id": f"T-{i + 1:03d}", "status": "done", "title": "x", "goal": "g"})
-            self.assertTrue(uxtasks.due(p, st))                                   # N tarefas feitas desde a última
+            self.assertFalse(uxtasks.due(p, st))                                  # N tarefas, mas nenhuma tela mudou: auditar só gastaria navegador (20/12/2026)
+            (p.dir / "public/estilo.css").write_text("h1{margin:8px}")
+            subprocess.run(["git", "-C", str(p.dir), "add", "-A"], check=True)
+            subprocess.run(["git", "-C", str(p.dir), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "muda a tela"], check=True)
+            self.assertTrue(uxtasks.due(p, st))                                   # N tarefas feitas desde a última E a tela mudou
 
     def test_passada_cria_tarefas_registra_evento_e_marca(self):
         from autodev.workflow.runner import Runner

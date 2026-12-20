@@ -5,6 +5,11 @@ HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
 STATE="$HOME/.autodev"; LOG="$STATE/app.log"; mkdir -p "$STATE"
 cd "$HERE" || exit 1
 echo "=== $(date '+%F %T') abrindo ===" >> "$LOG"
+if [ -t 1 ] && [ -t 0 ]; then                  # tem terminal (o ícone abre um): o painel fica AQUI, com o link do navegador no topo; o navegador só se você apertar b
+  python3 -m autodev.cli app "$@" 2>> "$LOG"; rc=$?
+  if [ "$rc" -ne 0 ]; then echo; echo "O AutoDev fechou com erro (código $rc). Últimas linhas do log ($LOG):"; echo; tail -n 12 "$LOG"; echo; read -r -p "Enter para fechar" _; fi
+  exit "$rc"
+fi
 python3 -m autodev.cli app "$@" >> "$LOG" 2>&1 &
 PID=$!
 for _ in $(seq 1 40); do                       # até 20 s

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import subprocess
 import threading
 import time
@@ -15,8 +16,10 @@ from typing import List, Optional, Tuple
 from autodev.core.project import home
 from autodev.app.common import PKG_PARENT, ROOT
 from autodev.app.harness import Harness
-from autodev.app.reopen import relaunch_argv
+from autodev.app.reopen import REOPEN_INTENT, relaunch_argv
+from autodev.workflow import resources, supervisor
 from autodev.app.routes import make_handler
+from autodev.app import terminal
 
 
 DEFAULT_PORT = 47831          # incomum de propósito: portas como 3000/8000/8765 já são de outros programas
@@ -69,25 +72,113 @@ def _open(url: str) -> None:
         print(f"abra no navegador: {url}")
 
 
-def serve(port: int = 0, open_browser: bool = True, auto: bool = True, root: Path = ROOT) -> None:
+def is_stale(started: float, code_stamp: float) -> bool:
+    """O app que está de pé nasceu antes da última mudança no código do AutoDev: ele ainda roda o código velho."""
+    return started + 1.0 < code_stamp
+
+
+def _renew(port: int) -> None:
+    """Reinicia o app velho pelo mesmo caminho do botão "Reabrir app" (ele se relança na mesma porta; os projetos em andamento seguem vivos)."""
+    try:
+        before = json.loads(port_file().read_text()).get("started")
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/api/app/reopen", data=b"{}", method="POST",
+                                     headers={"content-type": "application/json", "x-autodev-intent": REOPEN_INTENT})
+        urllib.request.urlopen(req, timeout=5).read()
+        for _ in range(60):
+            time.sleep(0.5)
+            try:
+                if _ping(port) and json.loads(port_file().read_text()).get("started") != before:
+                    return
+            except Exception:
+                pass
+    except Exception as e:
+        print(f"(não consegui reiniciar o app velho: {e}; sigo com ele)", flush=True)
+
+
+def _hangup(stop: threading.Event, handoff: Optional[List[bool]] = None) -> None:
+    """Fechar a janela do terminal (SIGHUP) ou encerrar (SIGTERM) pede para parar TUDO. SIGUSR1 é "outro AutoDev vai assumir o meu lugar": sai sem
+    parar os projetos, que o novo adota."""
+    def bye(*_): stop.set()
+
+    def hand(*_):
+        if handoff is not None:
+            handoff.append(True)
+        stop.set()
+    for sig, fn in ((signal.SIGHUP, bye), (signal.SIGTERM, bye), (signal.SIGUSR1, hand)):
+        try:
+            signal.signal(sig, fn)
+        except (ValueError, OSError):
+            pass
+
+
+def _say(msg: str) -> None:
+    """Escreve sem quebrar: com a janela já fechada o terminal não existe mais e print levanta erro."""
+    try:
+        print(msg, flush=True)
+    except (OSError, ValueError):
+        pass
+
+
+def _takeover(port: int) -> None:
+    """Já existe um AutoDev de pé (um app sem terminal, ou outra janela): este terminal assume o lugar dele. Os projetos em andamento continuam e
+    passam a pertencer a esta janela (fechou, parou)."""
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/ping", timeout=2) as r:
+            pid = int(json.loads(r.read()).get("pid") or 0)
+    except Exception:
+        return
+    if not pid or pid == os.getpid():
+        return
+    _say(f"AutoDev: já havia um app aberto (pid {pid}); assumindo o lugar dele. Os projetos em andamento continuam e passam a fechar junto com esta janela.")
+    for sig, wait in ((signal.SIGUSR1, 10.0), (signal.SIGKILL, 3.0)):
+        try:
+            os.kill(pid, sig)
+        except OSError:
+            return
+        end = time.time() + wait
+        while time.time() < end and _ping(port):
+            time.sleep(0.2)
+        if not _ping(port):
+            return
+
+
+def serve(port: int = 0, open_browser: bool = True, auto: bool = True, root: Path = ROOT, show_terminal: bool = False) -> None:
     q = "?auto=1" if auto else ""
+    reopen: List[bool] = []
+    handoff: List[bool] = []
+    stop = threading.Event()                                  # fecha o painel do terminal junto com o servidor
+    if show_terminal:
+        _hangup(stop, handoff)                                # já na largada: janela fechada logo no começo também para tudo
     up = running_port()
+    if up and show_terminal:                     # a janela do terminal é a dona do AutoDev: assume o app que já estava de pé
+        _takeover(up)
+        up = running_port()
     if up:                                       # instância única: o segundo clique só traz a janela de volta
+        try:
+            if is_stale(float(json.loads(port_file().read_text()).get("started", 0)), supervisor.code_stamp()):
+                print("AutoDev: o app aberto usa código antigo; reiniciando (os projetos em andamento seguem)…", flush=True)
+                _renew(up)
+                up = running_port() or up
+        except (OSError, ValueError):
+            pass
         print(f"AutoDev já está rodando em http://127.0.0.1:{up}/")
         if open_browser:
             _open(f"http://127.0.0.1:{up}/{q}")
+        if show_terminal:
+            terminal.watch(terminal._fetch_http(up), f"http://127.0.0.1:{up}/", stop, act=terminal.http_actions(up, _open, f"http://127.0.0.1:{up}/"))
         return
     h = Harness(root)
     h.orch.start()
     h.pilot.start()
     h.pinger.start()
+    sampler = resources.Sampler(resources.discover_roots)
+    sampler.start()                               # registro de CPU por projeto em ~/.autodev/resources.jsonl (`autodev cpu` resume)
     srv, real = _bind(h, port or DEFAULT_PORT)
     srv.daemon_threads = True
-    reopen: List[bool] = []
 
     def _on_reopen() -> None:
         reopen.append(True)
-        threading.Timer(0.4, srv.shutdown).start()           # depois de responder ao clique; shutdown() não pode ser chamado de dentro do laço
+        threading.Timer(0.4, lambda: (srv.shutdown(), stop.set())).start()   # depois de responder ao clique; shutdown() não pode ser chamado de dentro do laço
     h.on_reopen = _on_reopen
     port_file().parent.mkdir(parents=True, exist_ok=True)
     port_file().write_text(json.dumps({"port": real, "pid": os.getpid(), "started": time.time()}))
@@ -98,11 +189,24 @@ def serve(port: int = 0, open_browser: bool = True, auto: bool = True, root: Pat
     if open_browser:
         threading.Timer(0.4, lambda: _open(url)).start()
     try:
-        srv.serve_forever()
+        if show_terminal:                                  # o servidor atende em outra thread e este terminal só mostra o estado
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            base = f"http://127.0.0.1:{real}/"
+            terminal.watch(lambda: h.memo.get("overview", lambda: h.orch.overview()), base, stop, act=terminal.http_actions(real, _open, base))
+            srv.shutdown()
+        else:
+            srv.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        closing = show_terminal and not reopen and not handoff     # janela fechada, q ou Ctrl+C (nunca o "Reabrir app" nem a passagem para outro AutoDev)
+        sampler.stop()
         h.orch.stop()
+        if closing:
+            h.pilot.stop(); h.pinger.stop()                        # o piloto não pode religar o que acabou de ser parado
+            _say("AutoDev: parando os projetos e tudo o que eles abriram…")
+            n = h.stop_everything()
+            _say(f"AutoDev: {n} projeto(s) parado(s). Até a próxima.")
         h.stop_all_products()
         srv.server_close()
         try:

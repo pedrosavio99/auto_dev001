@@ -10,6 +10,7 @@ Tudo é lido do disco/processos reais; nada é autodeclarado."""
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 from pathlib import Path
@@ -22,6 +23,7 @@ from autodev.workflow import observe
 DEFAULT_MAX = 2
 MAX_LIMIT = 6
 TICK = 4.0
+LOAD_GATE = 1.5         # carga por núcleo acima da qual a fila NÃO abre vaga nova (com algum projeto já rodando); o que roda segue
 
 
 def cfg_file() -> Path:
@@ -36,6 +38,7 @@ class Orchestrator:
         self._thread: Optional[threading.Thread] = None
         self._stop = threading.Event()
         self.last_error = ""
+        self.espera = ""                  # por que a fila está parada agora (a tela mostra), vazio = nada segurando
 
     # ---------------- configuração persistida ----------------
     def load(self) -> Dict[str, Any]:
@@ -147,7 +150,7 @@ class Orchestrator:
             p["sharesRepoWith"] = [n for n in by_repo.get(p.get("repo", ""), []) if n != p["name"]]
             p["blockedBy"] = next((q["name"] for q in running if q["name"] != p["name"] and q.get("repo") and q["repo"] == p.get("repo") and not q.get("repoSafe", True)), "")
         return {"max_parallel": d["max_parallel"], "auto": d["auto"], "queue": d["queue"], "running": len(running), "slots": max(0, d["max_parallel"] - len(running)),
-                "quota": world["quota"], "projects": projs, "now": time.time(), "erro": self.last_error}
+                "quota": world["quota"], "projects": projs, "now": time.time(), "erro": self.last_error, "espera": self.espera}
 
     # ---------------- decisão ----------------
     def tick(self) -> List[str]:
@@ -155,10 +158,15 @@ class Orchestrator:
         started: List[str] = []
         with self.lock:
             d = self.load()
+            self.espera = ""
             if not d["auto"] or not d["queue"]:
                 return started
             ov = self._world()
             slots = d["max_parallel"] - ov["running"]
+            load, cores = os.getloadavg()[0], os.cpu_count() or 1
+            if getattr(self.h, "gate_load", False) and ov["running"] and load > cores * LOAD_GATE:
+                slots = 0                                       # máquina sobrecarregada: não soma mais um projeto; quem já roda continua
+                self.espera = f"carga {load:.1f} em {cores} núcleos (acima de {LOAD_GATE:g} por núcleo): espero esfriar para abrir outra vaga"
             keep: List[str] = []
             running_repos = {p["repo"] for p in ov["projects"] if p["running"] and p.get("repo") and not p.get("repoSafe", True)}   # só bloqueia repo com trabalhador sem proteção
             for name in d["queue"]:

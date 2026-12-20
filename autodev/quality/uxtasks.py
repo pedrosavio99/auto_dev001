@@ -7,12 +7,15 @@
 3. `due`/`mark` — a auditoria roda sozinha no começo de um projeto e a cada EVERY tarefas concluídas (o laço chama `Runner._ux_pass`)."""
 from __future__ import annotations
 
+import hashlib
 import json
 import re
+import subprocess
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from autodev.core import heavy
 from autodev.quality import uiquality, uxaudit
 
 EVERY = 8                  # tarefas concluídas entre uma auditoria e a próxima
@@ -289,18 +292,31 @@ def _done_count(store) -> int:
     return sum(1 for t in store.tasks() if t["status"] == "done")
 
 
+def web_stamp(p) -> str:
+    """Impressão digital dos arquivos de TELA (html/css/js fora de pastas de teste) como estão no git: igual = nada visível mudou."""
+    try:
+        out = subprocess.run(["git", "ls-files", "-s", "--", "*.html", "*.css", "*.js", "*.mjs"], cwd=str(p.dir), capture_output=True, text=True, timeout=30).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    lines = [x for x in out.splitlines() if "test" not in x.lower()]
+    return hashlib.sha1("\n".join(lines).encode()).hexdigest() if lines else ""        # sem arquivo de tela não há o que comparar: vale só a contagem de tarefas
+
+
 def due(p, store) -> bool:
-    """Hora de auditar a experiência? Nunca auditou, ou já foram EVERY tarefas concluídas desde a última."""
+    """Hora de auditar a experiência? Nunca auditou, ou já foram EVERY tarefas concluídas E algum arquivo de tela mudou desde a última
+    (a auditoria sobe um navegador: sem mudança visível ela só gastaria CPU para achar o mesmo)."""
     try:
         st = json.loads(_state_file(p).read_text())
     except (OSError, ValueError):
         return True
-    return _done_count(store) - int(st.get("done", 0)) >= EVERY
+    if _done_count(store) - int(st.get("done", 0)) < EVERY:
+        return False
+    return not st.get("web") or st["web"] != web_stamp(p)
 
 
 def mark(p, store) -> None:
     try:
-        _state_file(p).write_text(json.dumps({"t": time.time(), "done": _done_count(store)}))
+        _state_file(p).write_text(json.dumps({"t": time.time(), "done": _done_count(store), "web": web_stamp(p)}))
     except OSError:
         pass
 
@@ -321,7 +337,7 @@ def measure(p, paths: Optional[List[str]] = None, only=None, out_dir: Optional[P
         if not proc:
             return [], [], f"o produto não subiu: {err}"
         from playwright.sync_api import sync_playwright
-        with sync_playwright() as pw:
+        with heavy.slot("navegador"), sync_playwright() as pw:
             browser = uxaudit.launch(pw)
             try:
                 base = f"http://127.0.0.1:{port}"

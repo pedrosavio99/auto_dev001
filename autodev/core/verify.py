@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, Optional
 
+from autodev.core import heavy
 from autodev.paths import REPO_ROOT
 
 
@@ -116,8 +117,14 @@ def _end_group(p: subprocess.Popen, grace: float) -> None:
 
 
 def run_cmd(cmd: str, cwd: Path, timeout: int = 300) -> Suite:
+    """Roda o comando numa vaga de trabalho pesado: com vários projetos, só poucas suítes rodam juntas (a espera não conta nos segundos nem no prazo)."""
+    with heavy.slot("suíte de testes"):
+        return _run_cmd(cmd, cwd, timeout)
+
+
+def _run_cmd(cmd: str, cwd: Path, timeout: int) -> Suite:
     t0 = time.time()
-    env = test_env()
+    env = heavy.child_env(test_env())
     # a saída vai para ARQUIVO, não para pipe: o Node que sai com process.exit() perde o que passar de 64 KB num pipe (o resumo e as falhas)
     with tempfile.TemporaryFile() as fo, tempfile.TemporaryFile() as fe:
         def read(f) -> str:

@@ -59,7 +59,7 @@ async function openFolderDialog(){
   });
 }
 $("addf").onclick = openFolderDialog;
-$("bside").onclick = $("bside2").onclick = $("bside3").onclick = () => { document.body.classList.toggle("noside"); localStorage.setItem("sideSeen", "1"); };
+$("bside").onclick = $("bside2").onclick = $("bside3").onclick = $("bside4").onclick = () => { document.body.classList.toggle("noside"); localStorage.setItem("sideSeen", "1"); };
 $("bmore").onclick = e => { e.stopPropagation(); $("menu").hidden = !$("menu").hidden; };
 addEventListener("click", () => { $("menu").hidden = true; });
 $("menu").addEventListener("click", () => { $("menu").hidden = true; });

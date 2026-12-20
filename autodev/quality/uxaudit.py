@@ -19,6 +19,8 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from autodev.core import heavy
+
 SLOW_MS = 900                    # atraso simulado das requisições que escrevem
 FEEDBACK_MS = 250                # a resposta visível a um clique deve vir antes disso
 CLS_MAX = 0.1
@@ -421,7 +423,7 @@ def audit_project(project, max_pages: int = 3, out_dir: Optional[Path] = None):
             return [], [], f"o produto não subiu: {err}"
         from playwright.sync_api import sync_playwright
         paths = list(visual.pages(project, limit=max_pages))
-        with sync_playwright() as pw:
+        with heavy.slot("navegador"), sync_playwright() as pw:
             browser = launch(pw)
             try:
                 base = f"http://127.0.0.1:{port}"

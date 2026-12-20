@@ -61,6 +61,7 @@ class Store:
         self.live_file = self.dir / "live.jsonl"
         self.crash_file = self.dir / "crash.log"
         self.active: Dict[str, Any] = {}
+        self._owns_active = False           # só quem chamou set_active (o laço) manda no "active" do status.json
         self.suite: Dict[str, Any] = {}
         if self.status_file.exists():  # a última suíte medida sobrevive entre comandos
             try:
@@ -145,7 +146,8 @@ class Store:
         return out
 
     def set_active(self, **fields: Any) -> None:
-        self.active = {**fields, "since": time.time()} if fields else {}
+        self.active = {**fields, "since": time.time(), "pid": os.getpid()} if fields else {}
+        self._owns_active = True
         self.write_status()
 
     def update_active(self, **fields: Any) -> None:
@@ -160,6 +162,16 @@ class Store:
             c[t["status"]] = c.get(t["status"], 0) + 1
         return c
 
+    def _active_on_disk(self) -> Dict[str, Any]:
+        """Quem está sendo feito segundo o último status gravado: o app registrar um evento não pode apagar o que o laço está fazendo.
+        Só vale se o laço que gravou ainda está vivo (senão sobraria um fantasma "trabalhando")."""
+        try:
+            active = json.loads(self.status_file.read_text()).get("active") or {}
+            os.kill(int(active["pid"]), 0)
+            return active
+        except (OSError, ValueError, AttributeError, KeyError, TypeError):
+            return {}
+
     def write_status(self) -> None:
         tasks = self.tasks()
         payload = {
@@ -167,7 +179,7 @@ class Store:
             "updated": time.strftime("%Y-%m-%d %H:%M:%S"),
             "counts": self.counts(),
             "total": len(tasks),
-            "active": self.active,
+            "active": self.active if self._owns_active else self._active_on_disk(),
             "suite": self.suite,
             "tasks": [{k: t.get(k) for k in ("id", "title", "status", "attempts", "model", "error", "commit")}
                       for t in tasks],

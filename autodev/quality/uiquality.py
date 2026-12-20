@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, List
 
+from autodev.core import heavy
+
 VIEWPORTS = {"celular": (390, 800), "tablet": (768, 900), "desktop": (1280, 800)}
 OVERFLOW_TOL = 4                 # px de tolerância (barra de rolagem, arredondamento)
 TAP_MIN = 32                     # px: abaixo disso o alvo é difícil de tocar/clicar
@@ -202,7 +204,7 @@ def audit_project(project, max_pages: int = 4):
         if not proc:
             return [], f"o produto não subiu: {err}"
         from playwright.sync_api import sync_playwright
-        with sync_playwright() as pw:
+        with heavy.slot("navegador"), sync_playwright() as pw:
             browser = pw.firefox.launch(headless=True)
             try:
                 return audit(browser, f"http://127.0.0.1:{port}", list(visual.pages(project, limit=max_pages))), ""

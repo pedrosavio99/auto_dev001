@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -11,10 +12,17 @@ import time
 from typing import Any, Dict, Optional
 
 from autodev.core.project import Project, ProjectError, worker_is_repo_safe
+
+RUNNER_NICE = 10          # os projetos rodam em prioridade menor que a do desktop: o PC não trava quando a CPU enche (o que o projeto abre herda)
+
+
+def runner_cmd(cmd: list) -> list:
+    """O comando do projeto atrás do `nice` (mesmo processo, só prioridade menor); sem `nice` na máquina, roda como está."""
+    return ["nice", "-n", str(RUNNER_NICE), *cmd] if shutil.which("nice") else cmd
 from autodev.core.store import Store
 from autodev.engines import runopts
 from autodev.knowledge import diagnose
-from autodev.workflow import suggestions, supervisor
+from autodev.workflow import resources, suggestions, supervisor
 from autodev.app import common
 from autodev.app.common import PKG_PARENT
 
@@ -66,7 +74,7 @@ class RunControl:
         log = open(p.state_dir / "runner.log", "a", buffering=1)
         log.write(f"\n=== {time.strftime('%Y-%m-%d %H:%M:%S')} $ {' '.join(cmd[2:])[:200]} ===\n")
         env = {**os.environ, "PYTHONPATH": f"{PKG_PARENT}:{os.environ.get('PYTHONPATH', '')}", "PYTHONUNBUFFERED": "1"}
-        pr = subprocess.Popen(cmd, cwd=str(p.dir), stdout=log, stderr=subprocess.STDOUT, env=env, start_new_session=True)
+        pr = subprocess.Popen(runner_cmd(cmd), cwd=str(p.dir), stdout=log, stderr=subprocess.STDOUT, env=env, start_new_session=True)
         log.close()   # o filho já tem a sua cópia do descritor
         self.procs[p.name] = pr
         (p.state_dir / "app_run.json").write_text(json.dumps({"pid": pr.pid, "started": time.time(), "cmd": " ".join(args)[:300]}))
@@ -96,6 +104,46 @@ class RunControl:
         Store(p.state_dir, p.name).event("app_stop", pid=pid)
         self._kill(pid)
         return {"ok": True}
+
+    def stop_everything(self, grace: float = 6.0) -> int:
+        """Fechar a janela do AutoDev: para TODO projeto que está trabalhando e tudo o que ele abriu (testes e navegadores moram em outras sessões).
+        Não pausa o piloto: ao abrir de novo o trabalho retoma sozinho. SIGTERM primeiro (o laço grava o estado), SIGKILL no que sobrar. Devolve quantos projetos parou."""
+        roots: Dict[int, str] = {}
+        for name in self.projects():
+            try:
+                p = self.project(name)
+                r = self.runner(p)
+            except (ProjectError, OSError, ValueError):
+                continue
+            if r["running"] and r["pid"]:
+                roots[int(r["pid"])] = name
+                Store(p.state_dir, p.name).event("app_stop", pid=r["pid"], por="janela fechada")
+        if not roots:
+            return 0
+        procs = resources.scan()
+        victims = set(roots)
+        for pid in roots:
+            victims |= resources.descendants(procs, pid)
+
+        def signal_all(sig: int) -> None:
+            for pid in victims:
+                try:
+                    os.kill(pid, sig)
+                except OSError:
+                    pass
+        signal_all(signal.SIGTERM)
+        end = time.time() + grace
+        while time.time() < end and any(common._alive(pid) for pid in victims):
+            for pr in self.procs.values():
+                pr.poll()                                      # colhe o zumbi dos que o app mesmo iniciou
+            time.sleep(0.1)
+        procs = resources.scan()                               # o que nasceu no meio do caminho também sai
+        for pid in roots:
+            victims |= resources.descendants(procs, pid)
+        signal_all(signal.SIGKILL)
+        for pr in self.procs.values():
+            pr.poll()
+        return len(roots)
 
     def restart(self, name: str, by_pilot: bool = False, wait: float = 25.0) -> Dict[str, Any]:
         """Reinicia o trabalhador (para carregar código novo, destravar ou recomeçar limpo): para, espera sair e inicia de novo.

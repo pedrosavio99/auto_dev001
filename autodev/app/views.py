@@ -13,7 +13,7 @@ from autodev.core.project import home, Project, ProjectError
 from autodev.core.store import Store
 from autodev.engines import runopts
 from autodev.knowledge import diagnose, learning, memory
-from autodev.workflow import blackbox, flowmap, observe, obstext, planner, priority, requirements, suggestions
+from autodev.workflow import blackbox, board, flowmap, observe, obstext, planner, priority, requirements, suggestions, timing
 from autodev.app import common
 
 
@@ -117,6 +117,26 @@ class Views:
         p = self.project(name)
         d = observe.snapshot(p.state_dir, task, bool(self.runner(p)["running"]))
         return {"projeto": p.name, **d, "relatorio": obstext.report(p.name, d)}
+
+    # ---------- quadro (kanban) ----------
+    def board(self, name: str = "", dias: float = 7) -> Dict[str, Any]:
+        """Cartões, tempos, previsão e equipe de um projeto (`name`) ou de todos (name vazio)."""
+        found = self.projects()
+        data = []
+        for n in [name] if name else list(found):
+            try:
+                p = self.project(n)
+                s = Store(p.state_dir, p.name)
+                try:
+                    active = json.loads(s.status_file.read_text()).get("active") or {}
+                except (OSError, ValueError, AttributeError):
+                    active = {}
+                data.append({"nome": n, "tarefas": s.tasks(), "eventos": timing.read_events(s.events_file), "ativo": active,
+                             "rodando": bool(self.runner(p)["running"]), "ideias": suggestions.load(p)})
+            except (ProjectError, OSError, ValueError):
+                if name:
+                    raise
+        return {**board.build(data, dias=dias), "projeto": name, "nomes": list(found)}
 
     # ---------- caixa-preta ----------
     def blackboxes(self, name: str) -> List[Dict[str, Any]]:

@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 from urllib.parse import urljoin, urlparse
 
+from autodev.core import heavy
 from autodev.quality import uiquality, uxaudit, visual
 
 DEAD_GRAVE = 3                  # a partir de N botões mortos o achado vira grave
@@ -260,7 +261,8 @@ def run(project, out_dir: Path, max_pages: int = 5, max_clicks: int = 30, budget
         from playwright.sync_api import sync_playwright
         base = f"http://127.0.0.1:{port}"
         allow = [str(x) for x in ((project.cfg.get("product") or {}).get("allow_terms") or [])]
-        with sync_playwright() as pw:
+        with heavy.slot("navegador") as waited, sync_playwright() as pw:
+            t0 += waited                                   # a espera pela vaga não gasta o orçamento de tempo da sonda
             browser = pw.firefox.launch(headless=True)
             ctx = browser.new_context(viewport={"width": 1280, "height": 800})
             todo = list(visual.pages(project, limit=max_pages))

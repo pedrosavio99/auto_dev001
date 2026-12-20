@@ -11,6 +11,7 @@ Três camadas, todas em arquivos legíveis e escritas/lidas por CÓDIGO (o model
 Armazenamento append-only dobrado por id (como suggestions.py): processos diferentes nunca disputam um arquivo reescrito."""
 from __future__ import annotations
 
+import functools
 import json
 import re
 import time
@@ -33,12 +34,15 @@ def _home() -> Path:
     return home()
 
 
+@functools.lru_cache(maxsize=30000)
 def norm(s: str) -> str:
     return " ".join(re.sub(r"[^\w]+", " ", s.lower()).split())
 
 
-def tokens(s: str) -> set:
-    return {w for w in norm(s).split() if len(w) >= 4 and w not in STOP}
+@functools.lru_cache(maxsize=30000)
+def tokens(s: str) -> frozenset:
+    """Palavras de 4+ letras sem as de ligação. Guardado por texto (é chamado milhares de vezes por tarefa) e imutável: quem recebe não estraga o guardado."""
+    return frozenset(w for w in norm(s).split() if len(w) >= 4 and w not in STOP)
 
 
 # ---------------------------------------------------------------- armazenamento (genérico: projeto e global)
@@ -48,10 +52,19 @@ def _append(f: Path, rec: Dict[str, Any]) -> None:
         fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
 
+_FOLDED: Dict[str, Any] = {}          # caminho -> (impressão digital do arquivo, itens): arquivo que não mudou não é lido nem interpretado de novo
+
+
 def _fold(f: Path) -> List[Dict[str, Any]]:
-    items: Dict[str, Dict[str, Any]] = {}
-    if not f.exists():
+    try:
+        st = f.stat()
+    except OSError:
         return []
+    key = (st.st_mtime_ns, st.st_size)
+    hit = _FOLDED.get(str(f))
+    if hit and hit[0] == key:
+        return [{**i, "tags": list(i["tags"])} for i in hit[1]]       # cópia: quem altera o resultado não estraga o guardado
+    items: Dict[str, Dict[str, Any]] = {}
     for line in f.read_text().splitlines():
         try:
             r = json.loads(line)
@@ -63,7 +76,12 @@ def _fold(f: Path) -> List[Dict[str, Any]]:
             items[r["id"]] = {"status": "ativo", "pin": False, "tags": [], "why": "", "source": "", **r}
         elif r["id"] in items:
             items[r["id"]].update({k: v for k, v in r.items() if k != "id"})
-    return list(items.values())
+    out = list(items.values())
+    for i in out:
+        if not isinstance(i.get("tags"), list):
+            i["tags"] = []
+    _FOLDED[str(f)] = (key, out)
+    return [{**i, "tags": list(i["tags"])} for i in out]
 
 
 def _clean_tags(tags: Any) -> List[str]:
