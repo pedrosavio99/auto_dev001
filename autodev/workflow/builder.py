@@ -23,6 +23,9 @@ IMPORT_LINE = re.compile(r"^\s*(?:import\b|from\b|(?:const|let|var)\b.*\brequire
 
 
 
+TESTER_CTX = 12000            # caracteres de código que o testador recebe (mapa + trechos dos arquivos da tarefa); sem isto ele gastava ~10 inspeções por execução
+
+
 class Builder:
     # ---------- BUILD: teste primeiro, depois implementação ----------
     def _models(self, key: str, task: Optional[Dict[str, Any]] = None) -> List[str]:
@@ -85,6 +88,11 @@ class Builder:
                    f"- Termine com 3 linhas: o que fez / arquivos / resultado do teste.\n\n{head}{ui}")
         return tester, builder
 
+    def _tester_pack(self, t: Dict[str, Any], pdir: Path) -> str:
+        """O código atual (mapa + trechos dos arquivos da tarefa), com teto: o testador escreve o esperado à mão e precisa ver nomes e assinaturas reais sem caçá-los com grep."""
+        pack = build_pack(self.p, pdir, self.store, t, budget=TESTER_CTX)
+        return f"\n\n## O código atual do projeto está abaixo\nUse-o para os nomes e assinaturas reais; só abra um arquivo que não esteja aqui.\n\n{pack}"
+
     def _touches_ui(self, t: Dict[str, Any]) -> bool:
         """A tarefa mexe na interface de um produto web? (só então tester e construtor recebem as diretrizes de UX)"""
         return bool(self.p.cfg.get("product")) and uxtasks.touches_ui(t.get("files"))
@@ -93,6 +101,7 @@ class Builder:
         pdir = wt / self.p.rel
         tid, tf = t["id"], t["test_file"]
         tester_p, builder_p = self._prompts(t, wt, pdir)
+        tester_p += self._tester_pack(t, pdir)
         self.store.set_active(task=tid, title=t["title"], phase="suíte base", attempt=0)
         base, note = self._base_suite(pdir, tid)
         self.store.event("suite_base", task=tid, line=base.line() + note)
