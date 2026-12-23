@@ -15,6 +15,7 @@ MIN_TASKS = 2               # tarefas DIFERENTES batendo no mesmo teste (a mesma
 MAX_NAMES = 3               # mais falhas que isto de uma vez é regressão de verdade, não teto
 QUIET_S = 24 * 3600         # muro cujo conserto falhou não volta a ser aberto por um dia
 LEAD = re.compile(r"^\d+:\s*")
+PATH = re.compile(r"[\w./-]+\.(?:js|mjs|cjs|ts|py|html|css)\b")
 
 
 def _load(state_dir: Path) -> Dict[str, Any]:
@@ -81,9 +82,9 @@ def close(state_dir: Path, name: str, why: str = "") -> None:
         _save(state_dir, d)
 
 
-def touching(entry: Dict[str, Any], files: List[str], tests: Dict[str, str]) -> bool:
+def touching(entry: Dict[str, Any], files: List[str], tests: Dict[str, str], blurb: str = "") -> bool:
     """A tarefa mexe num arquivo que o teste do muro cita."""
-    return bool(mentioned(entry, files, tests))
+    return bool(mentioned(entry, files, tests, blurb))
 
 
 def _cites(text: str, path: str) -> bool:
@@ -91,10 +92,27 @@ def _cites(text: str, path: str) -> bool:
     return bool(re.search(r"(?<![\w$.-])" + re.escape(base) + r"(?![\w$])", text))
 
 
-def mentioned(entry: Dict[str, Any], files: List[str], tests: Dict[str, str]) -> List[str]:
-    """Dos arquivos da tarefa, os que o teste do muro cita (o conserto abre folga neles)."""
+def _subjects(entry: Dict[str, Any], text: str) -> List[str]:
+    """Os arquivos de código que o teste MEDE: os caminhos do NOME do teste que falhou; só se o nome não cita nenhum, os do arquivo de teste inteiro
+    (o corpo cita também o que só prepara o cenário, como o servidor que o teste sobe)."""
+    def paths(src: str) -> List[str]:
+        got = [p.lstrip("./") for p in dict.fromkeys(PATH.findall(src))]
+        return [p for p in got if p and not p.rsplit("/", 1)[-1].startswith(".") and not impacted._is_test(p)]
+    return paths(str(entry.get("name", ""))) or paths(text)
+
+
+def mentioned(entry: Dict[str, Any], files: List[str], tests: Dict[str, str], blurb: str = "") -> List[str]:
+    """Arquivos do muro que a tarefa mexe: os que ela DECLARA (`files`) e os que o texto dela cita (`blurb` = leituras, meta, contrato, spec),
+    porque quem declara só um módulo novo costuma editar o arquivo grande para ligá-lo (T-254 do gamecraft escapava só pelos `files`)."""
     text = tests.get(entry.get("file", ""), "")
-    return [f for f in files if text and _cites(text, f)]
+    if not text:
+        return []
+    subjects = _subjects(entry, text)
+    out = [f for f in files if any(f == p or f.endswith("/" + p) or p.endswith("/" + f) or _cites(p, f) for p in subjects)]
+    for p in subjects:
+        if p not in out and _cites(blurb, p):
+            out.append(p)
+    return out
 
 
 def key(name: str) -> str:

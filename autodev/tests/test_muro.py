@@ -68,7 +68,7 @@ class LivroDoMuroTest(unittest.TestCase):
         self.assertEqual(wall.active(self.d), [])
 
     def test_toca_quando_a_tarefa_mexe_num_arquivo_que_o_teste_cita(self):
-        entry = {"file": "tests/size.test.js"}
+        entry = {"file": "tests/size.test.js", "name": NAME}
         self.assertTrue(wall.touching(entry, ["src/ui/history_view.js", "public/play.js"], TESTS))
         self.assertFalse(wall.touching(entry, ["src/ui/history_view.js"], TESTS))
         self.assertFalse(wall.touching(entry, ["public/play.json"], TESTS))      # `play.json` não é `play.js`
@@ -134,6 +134,35 @@ class MuroNoLacoTest(test_flow.FlowTest):
         t = self._task(r, "T-5", ["src/menu.js"])
         self.assertFalse(r._wall_guard(t))
         self.assertEqual(r.store.get("T-5")["depends_on"], [])
+
+    def test_tarefa_que_so_cita_o_arquivo_no_texto_tambem_espera(self):
+        r = self.runner([])                                    # T-254 real: declarava só o módulo novo, mas lia e ligava o play.js
+        self._wall(r)
+        r.store.add({"id": "T-7", "status": "pending", "title": "módulo novo", "kind": "build", "goal": "g", "files": ["public/ai3d_provider_select.js"],
+                     "reads": ["public/play.js (função montarSeletor, ~linha 120)"], "depends_on": [], "spec": ["a", "b", "c"],
+                     "test_file": "tests/T-7.test.js", "contract": "c" * 40, "origin": "plan:x"})
+        self.assertTrue(r._wall_guard(r.store.get("T-7")))
+        fix = [x for x in r.store.tasks() if str(x.get("origin", "")).startswith("auto:muro")][0]
+        self.assertEqual(fix["files"], ["public/play.js"])
+        self.assertEqual(r.store.get("T-7")["depends_on"], [fix["id"]])
+
+    def test_texto_que_cita_so_um_teste_ou_outro_arquivo_nao_segura(self):
+        r = self.runner([])
+        self._wall(r)
+        r.store.add({"id": "T-8", "status": "pending", "title": "menu", "kind": "build", "goal": "ajustar o menu como em tests/size.test.js", "files": ["src/menu.js"],
+                     "reads": ["src/menu.css"], "depends_on": [], "spec": ["a", "b", "c"], "test_file": "tests/T-8.test.js", "contract": "c" * 40, "origin": "plan:x"})
+        self.assertFalse(r._wall_guard(r.store.get("T-8")))
+
+    def test_so_o_arquivo_do_nome_do_teste_conta_nao_o_que_ele_usa_de_preparo(self):
+        r = self.runner([])
+        (self.dir / "tests").mkdir(exist_ok=True)
+        body = 'import { start } from "../src/server.js";\n' + TESTS["tests/size.test.js"]       # o teste sobe o servidor, mas MEDE o play.js
+        (self.dir / "tests" / "size.test.js").write_text(body)
+        for t in ("T-8", "T-9"):
+            wall.record(r.p.state_dir, [NAME], t, {"tests/size.test.js": body})
+        r.store.add({"id": "T-7", "status": "pending", "title": "servidor", "kind": "build", "goal": "ajustar src/server.js", "files": ["src/server.js"], "reads": [],
+                     "depends_on": [], "spec": ["a", "b", "c"], "test_file": "tests/T-7.test.js", "contract": "c" * 40, "origin": "plan:x"})
+        self.assertFalse(r._wall_guard(r.store.get("T-7")))
 
     def test_o_proprio_conserto_nunca_espera_por_si(self):
         r = self.runner([])

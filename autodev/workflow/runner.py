@@ -317,8 +317,9 @@ class Runner(GitOps, Builder, Research, Goal):
         if not walls:
             return False
         texts = self._test_texts(self.p.dir)
+        blurb = " ".join([t.get("title", ""), t.get("goal", ""), t.get("contract", ""), *map(str, t.get("spec", [])), *map(str, t.get("reads", []))])
         for w in walls:
-            src = wall.mentioned(w, list(t.get("files", [])), texts)
+            src = wall.mentioned(w, list(t.get("files", [])), texts, blurb)
             if not src:
                 continue
             k = wall.key(w["name"])
