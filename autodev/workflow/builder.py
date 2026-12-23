@@ -16,7 +16,7 @@ from autodev.engines.groq import groqbrain
 from autodev.engines.openrouter import orkeys
 from autodev.knowledge.context import build_pack
 from autodev.quality import impacted, modular, oldtest, uiquality, uxtasks
-from autodev.workflow import budget, feedback
+from autodev.workflow import budget, feedback, wall
 
 ENV_FAIL = "AMBIENTE:"          # começo do problema quando o runner falha sem nenhum teste falhar: não é culpa do modelo
 IMPORT_LINE = re.compile(r"^\s*(?:import\b|from\b|(?:const|let|var)\b.*\brequire\()")   # acrescentar um caso pode mexer nos imports
@@ -346,6 +346,7 @@ class Builder:
         if verify.env_broken(full):
             return f"{ENV_FAIL} a suíte falhou sem nenhum teste falhar ({full.line()}):\n{verify.trim_failure(full.output)}", full.line(), {}
         if not full.ok:
+            wall.record(self.p.state_dir, [n for n, _ in verify.tap_failures(full.output)], t["id"], self._test_texts(pdir))
             return f"O teste da tarefa passa mas QUEBROU outros testes ({full.line()}):\n{verify.trim_failure(full.output)}", full.line(), {}
         if full.total < base.total + 1:
             return f"a suíte não cresceu ({base.total} -> {full.total}); o teste da tarefa não foi contado", "", {}
@@ -361,17 +362,21 @@ class Builder:
             self._passed = (key, suites)
         return "", "", suites
 
-    def _impacted_first(self, t: Dict[str, Any], wt: Path, pdir: Path, ref: str) -> str:
-        """Roda ANTES da suíte inteira os testes que citam o que a tarefa mudou: regressão aparece em segundos, não depois de minutos de CPU."""
-        rel = self.p.rel.as_posix().strip(".") if str(self.p.rel) not in ("", ".") else ""
-        names = set(git(wt, "diff", "--name-only", ref, check=False).splitlines()) | set(git(wt, "ls-files", "--others", "--exclude-standard", check=False).splitlines())
-        changed = [n[len(rel) + 1:] if rel and n.startswith(rel + "/") else n for n in sorted(names)]
+    def _test_texts(self, pdir: Path) -> Dict[str, str]:
+        """Caminho -> texto dos arquivos de teste do projeto (para escolher os afetados e achar o dono de um teste que falhou)."""
         texts: Dict[str, str] = {}
         for d in self.p.cfg["test_dirs"]:
             for f in sorted((pdir / d).rglob("*"))[:400] if (pdir / d).is_dir() else []:
                 if f.is_file() and f.suffix in (".js", ".mjs", ".cjs", ".py", ".ts") and f.stat().st_size < 400_000:
                     texts[f.relative_to(pdir).as_posix()] = f.read_text(errors="ignore")
-        pick = impacted.select(changed, texts, own=t["test_file"])
+        return texts
+
+    def _impacted_first(self, t: Dict[str, Any], wt: Path, pdir: Path, ref: str) -> str:
+        """Roda ANTES da suíte inteira os testes que citam o que a tarefa mudou: regressão aparece em segundos, não depois de minutos de CPU."""
+        rel = self.p.rel.as_posix().strip(".") if str(self.p.rel) not in ("", ".") else ""
+        names = set(git(wt, "diff", "--name-only", ref, check=False).splitlines()) | set(git(wt, "ls-files", "--others", "--exclude-standard", check=False).splitlines())
+        changed = [n[len(rel) + 1:] if rel and n.startswith(rel + "/") else n for n in sorted(names)]
+        pick = impacted.select(changed, self._test_texts(pdir), own=t["test_file"], hot=wall.hot(self.p.state_dir))
         for n, f in enumerate(pick):
             r = self._suite(pdir, f)
             if r.ok or verify.env_broken(r) or r.slow:

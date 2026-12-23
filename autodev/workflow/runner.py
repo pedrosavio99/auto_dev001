@@ -15,7 +15,7 @@ from autodev.engines import agent, modelmem
 from autodev.engines.groq import groqbrain
 from autodev.knowledge import diagnose, learning
 from autodev.quality import invariants
-from autodev.workflow import blackbox, budget, feedback, greentree, handoff, hygiene, planner, priority, requirements, suggestions, supervisor
+from autodev.workflow import blackbox, budget, feedback, greentree, handoff, hygiene, planner, priority, requirements, suggestions, supervisor, wall
 from autodev.workflow.runner_shared import BudgetExceeded, GIT_ID, PLACEHOLDER  # noqa: F401  (reexportados: `runner.PLACEHOLDER` etc.)
 from autodev.workflow.builder import Builder
 from autodev.workflow.git_ops import GitOps
@@ -188,6 +188,7 @@ class Runner(GitOps, Builder, Research, Goal):
                     self._take_suggestions()           # sugestões que o dono escreveu enquanto isso entram na fila entre uma tarefa e outra
                     if n % 10 == 0:
                         self._tidy_queue()
+                    self._wall_release()
                 reqs = requirements.load(self.p)
                 ready = priority.rank(self.store.tasks(), reqs, only)           # por valor, com motivo (autodev/workflow/priority.py)
                 if not ready or (max_tasks and n >= max_tasks):
@@ -209,7 +210,7 @@ class Runner(GitOps, Builder, Research, Goal):
                 if t["_why"]:
                     self.store.event("task_pick", task=t["id"], pontos=t["_score"], motivos="; ".join(t["_why"])[:300])
                     self.log(f"  ↳ próxima {t['id']}: " + "; ".join(t["_why"][:3]))
-                if not only and self._presplit(t):
+                if not only and (self._wall_guard(t) or self._presplit(t)):
                     continue                           # a triagem dividiu a tarefa antes de gastar outra tentativa: a fila se reordena
                 ok = self.run_task(t["id"])
                 if self._red:                                  # adiada: não foi tentada, não conta como falha
@@ -307,6 +308,41 @@ class Runner(GitOps, Builder, Research, Goal):
         self.store.event("pre_divisao", task=t["id"], ok=not errs, analise=analysis[:200])
         self.store.set_active()
         return not errs
+
+    def _wall_guard(self, t: Dict[str, Any]) -> bool:
+        """Tarefa que mexe num arquivo colado num TETO de teste (que tarefas diferentes já quebraram) espera o conserto de folga, em vez de queimar 3 a 4 M de tokens por tentativa."""
+        if t.get("repair_base") or t.get("kind") == "research" or str(t.get("origin", "")).startswith("auto:muro") or t.get("muro"):
+            return False
+        walls = wall.active(self.p.state_dir)
+        if not walls:
+            return False
+        texts = self._test_texts(self.p.dir)
+        for w in walls:
+            src = wall.mentioned(w, list(t.get("files", [])), texts)
+            if not src:
+                continue
+            k = wall.key(w["name"])
+            fix = next((x for x in self.store.tasks() if str(x.get("origin", "")) == f"auto:muro:{k}"), None)
+            if fix is None:
+                fix = self.store.add({"id": self.store.next_id(), "status": PENDING, "depends_on": [], **wall.fix_task(w, src)})
+                self.store.event("muro_conserto", task=fix["id"], teste=w["name"][:120], arquivo=w["file"], tarefas=w["tasks"][:6])
+                self.log(f"  🧱 muro: {len(w['tasks'])} tarefas quebraram em «{w['name'][:70]}»; criada a tarefa {fix['id']} para abrir folga")
+            self.store.update(t["id"], depends_on=list(t.get("depends_on", [])) + [fix["id"]], muro=fix["id"])
+            self.store.event("muro_adiou", task=t["id"], conserto=fix["id"], teste=w["name"][:120])
+            return True
+        return False
+
+    def _wall_release(self) -> None:
+        """O conserto de folga acabou: entregue fecha o muro; falhou fecha também e solta quem esperava (sem outro conserto em laço)."""
+        for fix in [x for x in self.store.tasks() if str(x.get("origin", "")).startswith("auto:muro:")]:
+            if fix["status"] not in (DONE, FAILED, "dropped"):
+                continue
+            for w in [w for w in wall.active(self.p.state_dir) if wall.key(w["name"]) == fix["origin"].rsplit(":", 1)[-1]]:
+                wall.close(self.p.state_dir, w["name"], "entregue" if fix["status"] == DONE else "falhou")
+            if fix["status"] == FAILED:
+                for x in self.store.tasks():
+                    if x.get("muro") == fix["id"] and fix["id"] in x.get("depends_on", []):
+                        self.store.update(x["id"], depends_on=[d for d in x["depends_on"] if d != fix["id"]])
 
     def _tidy_queue(self) -> None:
         """Tarefas pendentes que pedem a mesma coisa viram uma só (feedback repetido enchia a fila)."""
